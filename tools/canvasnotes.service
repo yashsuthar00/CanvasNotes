@@ -1,0 +1,16 @@
+# Starts Canvas Notes when you log in and restarts it if it crashes.
+# Install:  ln -s "$PWD/tools/canvasnotes.service" ~/.config/systemd/user/
+#           systemctl --user daemon-reload && systemctl --user enable --now canvasnotes
+# Logs:     journalctl --user -u canvasnotes -f
+[Unit]
+Description=Canvas Notes
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/Desktop/personal/canvasnotes
+ExecStart=%h/.config/nvm/versions/node/v24.18.0/bin/node --env-file-if-exists=.env server/index.mjs
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
