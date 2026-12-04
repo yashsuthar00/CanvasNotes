@@ -162,8 +162,11 @@ Right-click anything for its menu. `?` lists every shortcut.
   one card inside it; **Ctrl Shift G** ungroups.
 - **Reminders**: drag *Reminder* from the toolbar, type what to do, pick a time and
   how often (once, every day, weekdays, week or month). When it's due the card turns
-  red and rings while the app is open; *Done* or snooze it (10 min, 1 hour,
-  tomorrow 9:00). The calendar button opens it as a Google Calendar event;
+  red, rings and pops up at the top right while the app is open (a quieter
+  "coming up" pop-up 5 minutes before); *Done*, snooze it (5 min, 1 hour,
+  tomorrow 9:00) or *Dismiss* the pop-up. The bell in the top bar lists what's due
+  and coming up on every board. The system notification has Done and Snooze
+  buttons too. The calendar button opens it as a Google Calendar event;
   right-click → *Download for Any Calendar (.ics)* for Apple or Outlook.
 - **Reminders on your phone**: install the free [ntfy](https://ntfy.sh) app,
   subscribe to the topic shown in *Account → Reminders on your phone*, and Save. The
@@ -227,7 +230,8 @@ undo, a reload, phones (8 checks, about 20 seconds).
 
 `npm run test:reminders` checks reminders against a fake ntfy server: the form,
 ringing, Done, snooze, phone alerts sent once, "Missed" after a restart, Google
-Calendar and .ics, phones and published boards (10 checks, about 30 seconds).
+Calendar and .ics, the bell and pop-ups, system notification buttons, phones and
+published boards (12 checks, about 40 seconds).
 
 These nine start their own servers (ports 5192–5219), so nothing needs to be
 running. With `EVIDENCE_DIR=<folder>` they also keep screenshots and a JSON

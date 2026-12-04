@@ -26,6 +26,7 @@ import {
 import { Canvas } from './components/Canvas';
 import { Toolbar } from './components/Toolbar';
 import { TopBar } from './components/TopBar';
+import { ReminderAlerts } from './components/Reminders';
 import { seedWelcomeBoard } from './moreActions';
 import { ExportPanel, InboxPanel, SearchPalette, SettingsPanel, ShortcutsPanel, TemplatesPanel, Toast, TrashPanel, markViewed } from './components/Panels';
 import { ModalHost } from './components/Modals';
@@ -393,6 +394,7 @@ export function App() {
       <RecordingBar />
       <ModalHost />
       <Toast />
+      {!readOnly && <ReminderAlerts />}
     </div>
   );
 }

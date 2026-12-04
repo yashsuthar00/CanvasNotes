@@ -4,6 +4,7 @@ import { allRects, fitRects, getViewport, setViewport, useViewport, zoomAt } fro
 import { ROOT_ID, type El } from '../types';
 import * as api from '../api';
 import { t } from '../i18n';
+import { ReminderBell } from './Reminders';
 
 export function TopBar() {
   const boardId = useStore((s) => s.boardId);
@@ -17,6 +18,7 @@ export function TopBar() {
   const canUndo = useStore((s) => s.canUndo);
   const canRedo = useStore((s) => s.canRedo);
   const theme = useStore((s) => s.theme);
+  const readOnly = useStore((s) => s.readOnly);
   const vp = useViewport(boardId);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -89,6 +91,7 @@ export function TopBar() {
             ⤢
           </button>
         </div>
+        {!readOnly && <ReminderBell />}
         <button className="icon-btn quick-btn" onClick={() => setState({ panel: getState().panel === 'quick' ? null : 'quick' })} title={t('Quick notes (from any device)')}>
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M5 4h10l4 4v12H5z" />

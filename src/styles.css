@@ -2674,6 +2674,13 @@ body {
   }
 }
 
+/* Tablets: pinch to zoom, so the zoom buttons make room. */
+@media (max-width: 900px) and (pointer: coarse) {
+  .btn-group.zoom {
+    display: none;
+  }
+}
+
 /* Phones. */
 @media (max-width: 720px) {
   .main {
@@ -3711,5 +3718,240 @@ body {
   .reminder-icon {
     width: 40px;
     height: 40px;
+  }
+}
+
+/* Reminder bell (top bar) and pop-overs */
+.rem-bell .icon-btn {
+  position: relative;
+}
+.rem-bell .icon-btn.ringing {
+  color: var(--danger);
+}
+.rem-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+.rem-panel {
+  position: absolute;
+  right: 0;
+  top: 38px;
+  width: min(340px, calc(100vw - 16px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--card-shadow-lift);
+  padding: 6px;
+  z-index: 520;
+}
+.rem-panel-head {
+  font-weight: 600;
+  padding: 6px 8px 4px;
+}
+.rem-section {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  padding: 8px 8px 4px;
+}
+.rem-empty {
+  margin: 4px 8px 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.rem-row {
+  border-radius: 8px;
+  padding: 2px 2px 4px;
+}
+.rem-row.due {
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+  margin-bottom: 4px;
+}
+.rem-row .rem-actions {
+  padding: 0 6px 4px;
+}
+.rem-row-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.rem-row-main:hover {
+  background: var(--accent-soft);
+}
+.rem-row-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.rem-row-when {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.rem-row.due .rem-row-when {
+  color: var(--danger);
+}
+.rem-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.rem-actions button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 4px 9px;
+  font-size: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rem-actions button:hover {
+  border-color: var(--accent);
+}
+.rem-actions button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.rem-alerts {
+  position: fixed;
+  top: 60px;
+  right: 14px;
+  z-index: 610;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(340px, calc(100vw - 20px));
+}
+.rem-alert {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--danger);
+  border-radius: 10px;
+  box-shadow: var(--card-shadow-lift);
+  padding: 12px;
+  animation: rem-in 0.25s ease-out;
+}
+.rem-alert.soon {
+  border-left-color: var(--accent);
+}
+@keyframes rem-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rem-alert {
+    animation: none;
+  }
+}
+.rem-alert-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+.rem-alert-bell {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--danger);
+  color: #fff;
+}
+.rem-alert.soon .rem-alert-bell {
+  background: var(--accent);
+}
+.rem-alert-text {
+  flex: 1;
+  min-width: 0;
+}
+.rem-alert-kicker {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--danger);
+  font-weight: 600;
+}
+.rem-alert.soon .rem-alert-kicker {
+  color: var(--accent);
+}
+.rem-alert-title {
+  font-weight: 600;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.rem-alert-when {
+  font-size: 12px;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+.rem-alert-note {
+  font-size: 13px;
+  color: var(--text-2);
+  margin-top: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 80px;
+  overflow: auto;
+}
+.rem-alert-close {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 20px;
+  line-height: 1;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.rem-alert-close:hover {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .rem-actions button {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+  .rem-alert-close {
+    width: 40px;
+    height: 40px;
+  }
+}
+@media (max-width: 720px) {
+  .rem-alerts {
+    top: auto;
+    bottom: 84px;
+    right: 10px;
+    left: 10px;
+    width: auto;
   }
 }

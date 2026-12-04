@@ -100,7 +100,7 @@ export function ReminderBody({ el, editing }: { el: ElementOf<'reminder'>; editi
           <button data-nodrag className="primary" onClick={() => markDone(el.id)}>
             {t('Done')}
           </button>
-          <button data-nodrag onClick={() => snooze(el.id, 10)}>{t('10 min')}</button>
+          <button data-nodrag onClick={() => snooze(el.id, 5)}>{t('5 min')}</button>
           <button data-nodrag onClick={() => snooze(el.id, 60)}>{t('1 hour')}</button>
           <button data-nodrag onClick={() => snooze(el.id, 'tomorrow')}>{t('Tomorrow')}</button>
         </div>

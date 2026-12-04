@@ -86,33 +86,39 @@ await check('R2', 'Left without a title, the card goes away', async () => {
   assert((await p.locator('.world .item-reminder').count()) === before, 'blank reminder kept');
 });
 
-await check('R3', 'Due: it rings in the app (red card, message), Done puts it away', async () => {
+await check('R3', 'Due: red card, a pop-over and a count on the bell; Done puts it all away', async () => {
   const q = await open();
   await ops(q, [rem('due1', -30_000)]);
   await q.reload();
   await q.locator('.world .reminder.due').waitFor({ timeout: 5000 });
-  await q.locator('.toast', { hasText: 'Check due1' }).waitFor({ timeout: 5000 });
+  await q.locator('.rem-alert.due', { hasText: 'Check due1' }).waitFor({ timeout: 5000 });
+  assert((await q.locator('.rem-badge').innerText()) === '1', 'no badge');
   await shot(q, 'due');
-  await q.locator('.reminder-actions button', { hasText: 'Done' }).click();
+  await q.locator('.world .reminder-actions button', { hasText: 'Done' }).click();
+  await wait(300);
+  assert(!(await q.locator('.rem-alert').count()) && !(await q.locator('.rem-badge').count()), 'pop-over or badge left');
   await wait(700);
   assert(!(await q.locator('.reminder.due').count()) && (await q.locator('.reminder.finished').count()), 'not done');
   assert((await state(q)).due1.content.doneThrough, 'doneThrough not saved');
 });
 
-await check('R4', 'Snooze 10 min: quiet, then due again ten minutes later', async () => {
+await check('R4', 'Snooze 5 min from the pop-over: quiet, then due again five minutes later', async () => {
   const q = await suite.newPage({ timezoneId: TZ });
   await q.clock.install();
   await suite.signup(q, B, `rem-${rand()}@example.com`, 'owner-password');
   await ops(q, [el('rb', 'board', { parentId: 'root', w: 110, content: { title: 'Bugs' } }), rem('sn', -30_000)]);
   await q.goto(`${B}/#/b/rb`);
   await q.locator('.world .reminder.due').waitFor({ timeout: 5000 });
-  await q.locator('.reminder-actions button', { hasText: '10 min' }).click();
+  await q.locator('.rem-alert button', { hasText: '5 min' }).click();
   await wait(300);
   assert(/Snoozed until/.test(await q.locator('.world .reminder').innerText()), 'not snoozed');
-  await q.clock.fastForward('09:00');
+  assert(!(await q.locator('.rem-alert').count()), 'pop-over stayed');
+  await q.clock.fastForward('04:00');
   assert(!(await q.locator('.reminder.due').count()), 'due too early');
+  assert(!(await q.locator('.rem-alert.soon').count()), 'heads-up for a snooze');
   await q.clock.fastForward('01:30');
   await q.locator('.world .reminder.due').waitFor({ timeout: 3000 });
+  await q.locator('.rem-alert.due').waitFor({ timeout: 3000 });
 });
 
 await check('R5', 'Phone: topic saved in Account, the test arrives, a due reminder arrives once with a link to the card', async () => {
@@ -246,6 +252,60 @@ await check('R10', 'Without a topic nothing is sent; a bad topic is refused', as
   assert(sent.length === before, 'sent without a topic');
   const bad = await q.request.post(`${B}/api/notify-test`, { data: { topic: '../x' } });
   assert(bad.status() === 400, `status ${bad.status()}`);
+});
+
+await check('R11', 'Five minutes before: a "coming up" pop-over; Dismiss closes it; the bell lists due and coming up across boards', async () => {
+  const q = await open();
+  await ops(q, [
+    el('rb2', 'board', { parentId: 'root', x: 300, w: 110, content: { title: 'Home jobs' } }),
+    { ...rem('soon1', 4 * 60_000), el: { ...rem('soon1', 4 * 60_000).el, parentId: 'rb2' } },
+    rem('later1', 3 * 86_400_000),
+    rem('now1', -10_000),
+  ]);
+  await q.reload();
+  await q.locator('.rem-alert.soon', { hasText: 'Check soon1' }).waitFor({ timeout: 5000 });
+  assert(/Coming up in [34] min/i.test(await q.locator('.rem-alert.soon').innerText()), await q.locator('.rem-alert.soon').innerText());
+  await shot(q, 'pop-overs');
+  await q.locator('.rem-alert.soon button', { hasText: 'Dismiss' }).click();
+  assert(!(await q.locator('.rem-alert.soon').count()), 'not dismissed');
+  await q.locator('.rem-alert.due button', { hasText: 'Dismiss' }).click();
+  assert(!(await q.locator('.rem-alert').count()), 'due not dismissed');
+  await q.reload();
+  await wait(2500);
+  assert(!(await q.locator('.rem-alert').count()), 'came back after a reload');
+  await q.locator('.rem-bell .icon-btn').click();
+  const panel = q.locator('.rem-panel');
+  const text = await panel.innerText();
+  assert(/Due now[\s\S]*Check now1[\s\S]*Coming up[\s\S]*Check soon1[\s\S]*Home jobs[\s\S]*Check later1/i.test(text), text.replace(/\n/g, " | "));
+  await shot(q, 'bell');
+  await panel.locator('[data-reminder="soon1"] .rem-row-main').click();
+  await q.waitForURL(/#\/b\/rb2/);
+  await q.locator('[data-el="soon1"].selected').waitFor({ timeout: 4000 });
+  fact(text.replace(/\n/g, ' · '));
+});
+
+await check('R12', 'System notification: icon, board and time, with Done and Snooze 5 min buttons', async () => {
+  const q = await open();
+  await q.context().grantPermissions(['notifications'], { origin: B });
+  await q.reload();
+  await q.evaluate(() => navigator.serviceWorker.ready);
+  await ops(q, [rem('sys1', -5_000, { note: 'bring the charger' })]);
+  await q.reload();
+  await q.locator('.rem-alert.due').waitFor({ timeout: 5000 });
+  let list = [];
+  for (let i = 0; i < 20 && !list.length; i++) {
+    await wait(200);
+    list = await q.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ title: n.title, body: n.body, icon: n.icon, actions: n.actions.map((a) => a.title), req: n.requireInteraction })));
+  }
+  const n = list[0];
+  assert(n && n.title === '⏰ Check sys1' && /Bugs/.test(n.body) && /bring the charger/.test(n.body) && n.icon.endsWith('/icon-192.png') && n.req, JSON.stringify(list));
+  assert(JSON.stringify(n.actions) === '["Done","Snooze 5 min"]', JSON.stringify(n.actions));
+  // Done from the pop-over closes the system notification too.
+  await q.locator('.rem-alert button', { hasText: 'Done' }).click();
+  await wait(500);
+  const left = await q.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).length);
+  assert(left === 0, `${left} notifications left`);
+  fact(JSON.stringify(n));
 });
 
 ntfy.close();
