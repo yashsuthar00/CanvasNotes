@@ -73,6 +73,11 @@ function readHand(): boolean {
   }
 }
 
+// "#/b/<board>/c/<card>" opens a board at one card (links from notifications and calendars).
+function cardFromHash(): string | null {
+  return location.hash.match(/^#\/b\/[\w-]+\/c\/([\w-]+)/)?.[1] ?? null;
+}
+
 function boardFromHash(): string {
   const m = location.hash.match(/^#\/b\/([\w-]+)/);
   return m ? m[1] : ROOT_ID;
@@ -92,7 +97,7 @@ let state: State = {
   theme: readTheme(),
   canUndo: false,
   canRedo: false,
-  focusRequest: null,
+  focusRequest: cardFromHash() ? { id: cardFromHash()!, nonce: 1 } : null,
   toast: null,
   modal: null,
   captionEditId: null,
@@ -414,6 +419,7 @@ export function defaultContent<T extends ElementType>(type: T): ContentByType[T]
     swatch: { hex: '#f4c95d' },
     file: { src: '', name: '', size: 0, mime: '' },
     voice: { src: '', name: '', size: 0, mime: '', duration: 0 },
+    reminder: { title: '', at: '', tz: '', repeat: 'none' },
     sketch: { strokes: [], ratio: 0.66 },
     table: {
       title: '',
@@ -542,6 +548,8 @@ export function navigate(boardId: string) {
 window.addEventListener('hashchange', () => {
   const id = boardFromHash();
   if (id !== state.boardId) setState({ boardId: id, selection: [], editingId: null, tool: null });
+  const card = cardFromHash();
+  if (card) setState({ focusRequest: { id: card, nonce: Date.now() } });
 });
 
 export function syncedCount(syncId: string | null | undefined, elements = state.elements): number {

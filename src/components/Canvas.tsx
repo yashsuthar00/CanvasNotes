@@ -106,7 +106,7 @@ const LONG_PRESS_MS = 380;
 const MENU_PRESS_MS = 750;
 const TAP_SLOP = 8;
 // Clicking an already-selected card of these types starts editing it.
-const CLICK_TO_EDIT = new Set(['note', 'heading', 'todo', 'column', 'link', 'swatch', 'table', 'comment']);
+const CLICK_TO_EDIT = new Set(['note', 'heading', 'todo', 'column', 'link', 'swatch', 'table', 'comment', 'reminder']);
 
 function isTypingTarget(target: EventTarget | null) {
   const el = target as HTMLElement | null;

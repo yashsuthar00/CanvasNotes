@@ -40,6 +40,7 @@ export const TYPE_LABEL: Record<El['type'], string> = {
   swatch: 'Colour',
   file: 'File',
   voice: 'Voice',
+  reminder: 'Reminder',
   sketch: 'Sketch',
   table: 'Table',
   document: 'Document',

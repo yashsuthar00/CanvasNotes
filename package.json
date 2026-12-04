@@ -20,7 +20,8 @@
     "test:move": "node tests/run-move.mjs",
     "test:paste": "node tests/run-paste.mjs",
     "test:voice": "node tests/run-voice.mjs",
-    "test:group": "node tests/run-group.mjs"
+    "test:group": "node tests/run-group.mjs",
+    "test:reminders": "node tests/run-reminders.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",

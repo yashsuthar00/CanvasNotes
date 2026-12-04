@@ -12,6 +12,7 @@ import { navigate } from '../store';
 import { SketchView, StrokesSvg } from './Sketch';
 import { TableBody } from './Table';
 import { VoiceBody } from './Voice';
+import { ReminderBody } from './Reminder';
 import { AliasBody, CommentBody, DocumentBody, HeadingBody } from './MoreBodies';
 import { embedFor, LINK_PLACEHOLDERS } from '../embeds';
 import { numLocale } from '../locale';
@@ -43,6 +44,8 @@ export const ElementBody = memo(function ElementBody({ el, editing, selected }: 
       return <FileBody el={el} editing={editing} selected={selected} />;
     case 'voice':
       return <VoiceBody el={el} />;
+    case 'reminder':
+      return <ReminderBody el={el} editing={editing} />;
     case 'heading':
       return <HeadingBody el={el} editing={editing} />;
     case 'alias':

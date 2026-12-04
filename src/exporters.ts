@@ -63,6 +63,10 @@ function boardHtml(boardId: string, subBoards: boolean, depth = 1, seen = new Se
       case 'file':
         parts.push(`<p><a href="${location.origin}${el.content.src}">${escapeHtml(el.content.name)}</a></p>`);
         break;
+      case 'reminder':
+        parts.push(`<p>⏰ ${escapeHtml(el.content.title)} — ${escapeHtml(el.content.at.replace('T', ' '))}${el.content.repeat !== 'none' ? ` (${el.content.repeat})` : ''}</p>`);
+        if (el.content.note) parts.push(`<p>${escapeHtml(el.content.note)}</p>`);
+        break;
       case 'voice':
         if (el.content.src) parts.push(`<p><a href="${location.origin}${el.content.src}">${escapeHtml(el.content.name)}</a></p>`);
         break;

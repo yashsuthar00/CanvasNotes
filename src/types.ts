@@ -15,6 +15,7 @@ export type ElementType =
   | 'swatch'
   | 'file'
   | 'voice'
+  | 'reminder'
   | 'sketch'
   | 'table'
   | 'document'
@@ -48,6 +49,8 @@ export interface BoardContent {
   unlocked?: boolean;
   // Read-only public link token (published board).
   publicToken?: string | null;
+  // Home only: where reminders are sent as phone notifications.
+  notify?: { topic: string; appUrl: string } | null;
 }
 export interface AliasContent {
   boardId: string;
@@ -138,6 +141,19 @@ export interface VoiceContent {
   // Loudness along the recording, 0–100, for the bars.
   peaks?: number[];
 }
+// A reminder: a wall-clock time in a time zone, maybe repeating (see shared/recur.mjs).
+export interface ReminderContent {
+  title: string;
+  at: string; // "2026-12-05T09:00"
+  tz: string;
+  repeat: 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
+  note?: string;
+  // The latest occurrence marked Done (epoch ms).
+  doneThrough?: number | null;
+  // Snoozed: which occurrence, and until when.
+  snoozedFor?: number | null;
+  snoozeUntil?: number | null;
+}
 export interface SketchContent {
   strokes: Stroke[];
   ratio: number;
@@ -192,6 +208,7 @@ export interface ContentByType {
   swatch: SwatchContent;
   file: FileContent;
   voice: VoiceContent;
+  reminder: ReminderContent;
   sketch: SketchContent;
   table: TableContent;
   document: DocumentContent;
@@ -256,6 +273,7 @@ export const DEFAULT_WIDTH: Record<ElementType, number> = {
   swatch: 120,
   file: 270,
   voice: 290,
+  reminder: 270,
   sketch: 300,
   table: 420,
   document: 270,
@@ -275,6 +293,7 @@ export const COLUMN_CHILD_TYPES: ElementType[] = [
   'swatch',
   'file',
   'voice',
+  'reminder',
   'sketch',
   'table',
   'document',
@@ -282,7 +301,7 @@ export const COLUMN_CHILD_TYPES: ElementType[] = [
 ];
 
 // Types that show a "description" line under the card, like Milanote.
-export const CAPTION_TYPES: ElementType[] = ['board', 'alias', 'link', 'file', 'voice', 'swatch', 'sketch', 'table', 'document'];
+export const CAPTION_TYPES: ElementType[] = ['board', 'alias', 'link', 'file', 'voice', 'reminder', 'swatch', 'sketch', 'table', 'document'];
 
 export const CARD_COLORS: { name: string; value: string | null }[] = [
   { name: 'Default', value: null },

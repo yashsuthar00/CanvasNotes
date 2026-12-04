@@ -160,6 +160,17 @@ Right-click anything for its menu. `?` lists every shortcut.
   where they are, but from then on clicking one selects all of them, so they move,
   copy and delete together (a dashed frame shows the group). **Ctrl-click** picks
   one card inside it; **Ctrl Shift G** ungroups.
+- **Reminders**: drag *Reminder* from the toolbar, type what to do, pick a time and
+  how often (once, every day, weekdays, week or month). When it's due the card turns
+  red and rings while the app is open; *Done* or snooze it (10 min, 1 hour,
+  tomorrow 9:00). The calendar button opens it as a Google Calendar event;
+  right-click → *Download for Any Calendar (.ics)* for Apple or Outlook.
+- **Reminders on your phone**: install the free [ntfy](https://ntfy.sh) app,
+  subscribe to the topic shown in *Account → Reminders on your phone*, and Save. The
+  server sends each due reminder there, even with every tab closed; ones that came
+  due while it was off arrive as "Missed" when it starts again. Anyone who knows the
+  topic can read them, so keep the random one. `CANVASNOTES_NTFY_URL` points it at
+  your own ntfy server.
 - **Unsorted** (`U`) is a holding area for each board.
 - **Templates**: right-click a board → *Convert to Template*.
 - **Labels**: right-click → *Labels…*, then filter search by label.
@@ -214,7 +225,11 @@ microphone, a failed upload, published boards (17 checks, about a minute and a h
 delete together, keep their stacking order, Ctrl-click picks one, ungroup,
 undo, a reload, phones (8 checks, about 20 seconds).
 
-These eight start their own servers (ports 5192–5217), so nothing needs to be
+`npm run test:reminders` checks reminders against a fake ntfy server: the form,
+ringing, Done, snooze, phone alerts sent once, "Missed" after a restart, Google
+Calendar and .ics, phones and published boards (10 checks, about 30 seconds).
+
+These nine start their own servers (ports 5192–5219), so nothing needs to be
 running. With `EVIDENCE_DIR=<folder>` they also keep screenshots and a JSON
 report there.
 

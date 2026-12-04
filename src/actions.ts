@@ -21,6 +21,7 @@ import {
 import { COLUMN_CHILD_TYPES, DEFAULT_WIDTH, type El, type ElementOf, type ElementType, type Rect } from './types';
 import { allRects, contains, union, viewCenter } from './viewport';
 import { importSpreadsheet, isSpreadsheet } from './moreActions';
+import { nextHour, zone } from './reminders';
 import { cancelRecording, isWaitingForMic, recordingId, startRecording, stopRecording } from './voice';
 
 export interface Placement {
@@ -105,6 +106,11 @@ export function createElement(type: ElementType, at: Placement = centerPlacement
   if (type === 'sketch' || type === 'document') {
     addElements([el]);
     setState({ modal: type === 'sketch' ? { kind: 'draw', id: el.id } : { kind: 'document', id: el.id } });
+    return el;
+  }
+  if (el.type === 'reminder') {
+    el.content = { ...el.content, at: nextHour(), tz: zone() };
+    addElements([el], { edit: true });
     return el;
   }
   if (type === 'voice') {
@@ -420,6 +426,8 @@ export function plainText(el: El): string {
       return [el.content.name, el.content.hex].filter(Boolean).join(' ');
     case 'file':
       return el.content.name;
+    case 'reminder':
+      return [el.content.title, el.content.note].filter(Boolean).join('\n');
     case 'voice':
       return el.caption || el.content.name.replace(/\.\w+$/, '') || t('Voice note');
     case 'line':
@@ -450,6 +458,7 @@ export function isBlank(el: El) {
   if (el.type === 'link') return !el.content.url.trim();
   if (el.type === 'heading') return !el.content.text.trim();
   if (el.type === 'comment') return el.content.comments.length === 0;
+  if (el.type === 'reminder') return !el.content.title.trim();
   return false;
 }
 

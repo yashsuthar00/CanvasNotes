@@ -86,6 +86,13 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
         hash TEXT NOT NULL,
         PRIMARY KEY (user_id, board_id)
       );
+      CREATE TABLE IF NOT EXISTS reminder_sent (
+        user_id TEXT NOT NULL,
+        el_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        sent_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, el_id, key)
+      );
       CREATE TABLE IF NOT EXISTS uploads (
         user_id TEXT NOT NULL,
         name TEXT NOT NULL,
@@ -151,6 +158,12 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
     deleteUploads: db.prepare('DELETE FROM uploads WHERE user_id = ?'),
     uploadOwners: db.prepare('SELECT COUNT(*) AS n FROM uploads WHERE name = ?'),
     deleteLocks: db.prepare('DELETE FROM board_locks WHERE user_id = ?'),
+    reminders: db.prepare("SELECT user_id, data FROM elements WHERE json_extract(data, '$.type') = 'reminder' AND user_id != ''"),
+    element: db.prepare('SELECT data FROM elements WHERE user_id = ? AND id = ?'),
+    reminderSent: db.prepare('SELECT 1 FROM reminder_sent WHERE user_id = ? AND el_id = ? AND key = ?'),
+    markReminderSent: db.prepare('INSERT OR IGNORE INTO reminder_sent (user_id, el_id, key, sent_at) VALUES (?, ?, ?, ?)'),
+    pruneReminderSent: db.prepare('DELETE FROM reminder_sent WHERE sent_at < ?'),
+    deleteReminderSent: db.prepare('DELETE FROM reminder_sent WHERE user_id = ?'),
   };
 
   // Bumped on every write, so derived data (like which files are public) can be cached.
@@ -217,6 +230,17 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
         checkUserSize(userId);
       });
     },
+    // ----- reminders: which alerts went out already
+    reminders() {
+      return q.reminders.all().map((r) => ({ userId: r.user_id, el: JSON.parse(r.data) }));
+    },
+    element(userId, id) {
+      const row = q.element.get(userId, id);
+      return row ? JSON.parse(row.data) : null;
+    },
+    reminderSent: (userId, elId, key) => !!q.reminderSent.get(userId, elId, key),
+    markReminderSent: (userId, elId, key, at) => q.markReminderSent.run(userId, elId, key, at),
+    pruneReminderSent: (before) => q.pruneReminderSent.run(before),
     // The owner of the board published under this token, if any.
     publisherOf(token) {
       return q.byToken.get(token)?.user_id ?? null;
@@ -265,6 +289,7 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
         q.clear.run(id);
         q.deleteLocks.run(id);
         q.deleteUploads.run(id);
+        q.deleteReminderSent.run(id);
         q.deleteUser.run(id);
         return names.filter((name) => q.uploadOwners.get(name).n === 0);
       });

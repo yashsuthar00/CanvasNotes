@@ -3222,11 +3222,13 @@ body {
   font-size: 12px;
   color: var(--text-3);
 }
-.account-section .row-input {
+.account-section .row-input,
+.account-section .notify-row {
   display: flex;
   gap: 6px;
 }
 .account-section .row-input input,
+.account-section .notify-row input,
 .account-section input[type='password'] {
   flex: 1;
   min-width: 0;
@@ -3239,7 +3241,8 @@ body {
   font: inherit;
   font-size: max(16px, 1em); /* below 16px, iOS zooms the page on focus */
 }
-.account-section .row-input button {
+.account-section .row-input button,
+.account-section .notify-row button {
   border: 1px solid var(--border);
   background: var(--panel);
   border-radius: 8px;
@@ -3553,4 +3556,160 @@ body {
   border-radius: 10px;
   pointer-events: none;
   z-index: 999999;
+}
+
+/* Reminders */
+.reminder {
+  padding: 10px 12px;
+}
+.reminder.due {
+  box-shadow: var(--card-shadow), 0 0 0 2px var(--danger);
+  animation: reminder-ring 1.6s ease-in-out 3;
+}
+.reminder.finished .reminder-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+@keyframes reminder-ring {
+  50% {
+    box-shadow: var(--card-shadow), 0 0 0 6px color-mix(in srgb, var(--danger) 35%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reminder.due {
+    animation: none;
+  }
+}
+.reminder-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.reminder-bell {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--c-butter);
+  color: var(--s-butter);
+}
+.reminder.due .reminder-bell {
+  background: var(--danger);
+  color: #fff;
+}
+.reminder-text {
+  flex: 1;
+  min-width: 0;
+}
+.reminder-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.reminder-when {
+  font-size: 12px;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+.reminder.due .reminder-when {
+  color: var(--danger);
+}
+.reminder-note {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.reminder-icon {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.reminder-icon:hover {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.reminder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.reminder-actions button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.reminder-actions button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.reminder-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.reminder-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.reminder-form input,
+.reminder-form select,
+.reminder-form textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  min-width: 0;
+}
+.reminder-title-input {
+  font-weight: 600;
+}
+.reminder-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.reminder-fields input {
+  flex: 1 1 150px;
+}
+.reminder-fields select {
+  flex: 1 1 90px;
+}
+.reminder-form textarea {
+  resize: vertical;
+}
+.reminder-form .reminder-actions {
+  margin-top: 0;
+}
+.reminder-warn {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+@media (pointer: coarse) {
+  .reminder-actions button {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+  .reminder-icon {
+    width: 40px;
+    height: 40px;
+  }
 }

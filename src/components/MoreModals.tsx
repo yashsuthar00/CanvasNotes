@@ -7,6 +7,7 @@ import { formatSize } from '../elements/ElementBody';
 import { timeAgo } from './Panels';
 import { hour12, numLocale } from '../locale';
 import { t } from '../i18n';
+import { notifySettings, randomTopic, saveNotifySettings, validTopic } from '../reminders';
 
 const close = () => setState({ modal: null });
 
@@ -303,6 +304,55 @@ export function BoardPasswordModal({ id, mode }: { id: string; mode: 'set' | 'un
 
 const MIN_PASSWORD = 8;
 
+// Reminders as phone notifications, through the free ntfy app.
+function PhoneReminders() {
+  const saved = notifySettings()?.topic ?? '';
+  const [topic, setTopic] = useState(saved || randomTopic());
+  const [state, setState] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = () => {
+    if (topic && !validTopic(topic)) return setState({ kind: 'error', text: t('Use 6 to 64 letters, digits, - or _ for the topic.') });
+    saveNotifySettings(topic);
+    setState({ kind: 'ok', text: topic ? t('Saved. Reminders will arrive on your phone.') : t('Phone notifications are off.') });
+  };
+  const test = async () => {
+    setBusy(true);
+    try {
+      await api.postJson('/api/notify-test', { topic });
+      setState({ kind: 'ok', text: t('Sent. Did it arrive?') });
+    } catch (err) {
+      setState({ kind: 'error', text: t(err instanceof Error ? err.message : String(err)) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="export-section account-section">
+      <h3>{t('Reminders on your phone')}</h3>
+      <p className="side-sub">
+        {t('Install the free ntfy app, subscribe to this topic, then Save. Anyone who knows the topic can read the alerts, so keep it long and random.')}
+      </p>
+      <div className="notify-row">
+        <input aria-label={t('ntfy topic')} value={topic} maxLength={64} spellCheck={false} onChange={(e) => setTopic(e.target.value.trim())} />
+        <button onClick={save} disabled={topic === saved}>
+          {t('Save')}
+        </button>
+      </div>
+      <div className="notify-row">
+        <button onClick={() => void test()} disabled={busy || !validTopic(topic)}>
+          {t('Send a test')}
+        </button>
+        {saved && (
+          <button onClick={() => { setTopic(''); saveNotifySettings(''); setState({ kind: 'ok', text: t('Phone notifications are off.') }); }}>
+            {t('Turn off')}
+          </button>
+        )}
+      </div>
+      {state && <p className={state.kind === 'error' ? 'error-text' : 'side-sub'}>{state.text}</p>}
+    </div>
+  );
+}
+
 export function AccountModal() {
   const { user, storage } = getState();
   const [name, setName] = useState(user?.name ?? '');
@@ -389,6 +439,7 @@ export function AccountModal() {
             {t('Change password')}
           </button>
         </form>
+        <PhoneReminders />
         <div className="export-section account-section">
           <button onClick={() => void api.logout()}>{t('Sign out')}</button>
         </div>

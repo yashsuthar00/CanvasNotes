@@ -29,6 +29,8 @@ import {
   createElement,
 } from '../actions';
 import { startRecording } from '../voice';
+import { downloadIcs, markDone, openGoogleCalendar } from '../reminders';
+import { reminderState } from '../../shared/recur.mjs';
 import { openDrawing } from '../elements/Sketch';
 import {
   REACTIONS,
@@ -54,7 +56,7 @@ export interface MenuState {
   world?: { x: number; y: number };
 }
 
-const COLORABLE = new Set<ElementType>(['note', 'column', 'board', 'todo', 'line', 'link', 'file', 'voice', 'heading', 'table', 'document', 'comment', 'sketch']);
+const COLORABLE = new Set<ElementType>(['note', 'column', 'board', 'todo', 'line', 'link', 'file', 'voice', 'reminder', 'heading', 'table', 'document', 'comment', 'sketch']);
 
 // How many pointers are down right now (to tell whether a menu opened mid-press).
 let pointersDown = 0;
@@ -163,6 +165,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
         <Item onClick={addAt('comment')}>{t('New Comment')}</Item>
         <Item onClick={addAt('link')}>{t('New Link')}</Item>
         <Item onClick={() => createElement('voice', { x: menu.world!.x, y: menu.world!.y })}>{t('New Voice Note')}</Item>
+        <Item onClick={() => createElement('reminder', { x: menu.world!.x, y: menu.world!.y })}>{t('New Reminder')}</Item>
         <Item onClick={addAt('line')}>{t('New Line')}</Item>
         <Item onClick={() => newFolder({ x: menu.world!.x, y: menu.world!.y })}>{t('New Folder')}</Item>
         <Item onClick={() => newPlaceholder({ x: menu.world!.x, y: menu.world!.y })}>{t('New Image/File Placeholder')}</Item>
@@ -310,7 +313,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
           <Item onClick={() => duplicateLinkedBoard(single.id)}>{t('Duplicate the Board It Links To')}</Item>
         </>
       )}
-      {single && ['note', 'todo', 'column', 'board', 'link', 'swatch', 'line', 'heading', 'table', 'comment'].includes(single.type) && (
+      {single && ['note', 'todo', 'column', 'board', 'link', 'swatch', 'line', 'heading', 'table', 'comment', 'reminder'].includes(single.type) && (
         <Item onClick={() => startEditing(single.id)} kbd="Enter">
           {single.type === 'line' ? t('Edit Label') : single.type === 'board' ? t('Rename') : t('Edit')}
         </Item>
@@ -353,6 +356,13 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
             {t('Download')}
           </a>
           <Item onClick={() => copyText(location.origin + single.content.src, 'Link copied')}>{t('Copy Link to File')}</Item>
+        </>
+      )}
+      {single?.type === 'reminder' && single.content.title && (
+        <>
+          {reminderState(single.content, Date.now()).kind !== 'next' && <Item onClick={() => markDone(single.id)}>{t('Mark Done')}</Item>}
+          <Item onClick={() => openGoogleCalendar(single.id)}>{t('Add to Google Calendar')}</Item>
+          <Item onClick={() => downloadIcs(single.id)}>{t('Download for Any Calendar (.ics)')}</Item>
         </>
       )}
       {single?.type === 'voice' && single.content.src && (

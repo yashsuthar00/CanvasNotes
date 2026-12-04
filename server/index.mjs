@@ -13,6 +13,7 @@ import { authPage } from './authPage.mjs';
 import { createFileSweeper } from './filesweep.mjs';
 import { createBoards } from './boards.mjs';
 import { fetchImportable, generateIdeas, searchImages } from './integrations.mjs';
+import { createReminders, validTopic } from './reminders.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DEV = process.argv.includes('--dev');
@@ -116,6 +117,9 @@ setInterval(() => {
     console.error('file sweep failed', err);
   }
 }, Math.max(1000, Math.min(5 * 60_000, FILE_GRACE_MS))).unref();
+// Phone notifications for reminders (CANVASNOTES_NTFY_URL for your own ntfy server).
+const reminders = createReminders({ store, ntfyUrl: process.env.CANVASNOTES_NTFY_URL || 'https://ntfy.sh', tickMs: Number(process.env.CANVASNOTES_REMINDER_TICK_MS) || 30_000, log: (m) => console.log(m) });
+reminders.start();
 // Calls that cost money or make the server fetch the web, per account.
 const ideasLimit = rateLimiter(30, 60 * 60 * 1000);
 const fetchLimit = rateLimiter(300, 60 * 60 * 1000);
@@ -237,6 +241,15 @@ async function handleApi(req, res, url, user) {
       const name = (url.searchParams.get('name') || 'file').slice(0, 200);
       const body = await readBody(req, MAX_UPLOAD);
       return send(res, 200, saveUpload(user, body, name, req.headers['content-type']));
+    }
+    case 'POST /api/notify-test': {
+      limit(fetchLimit, user);
+      const { topic } = await readJson(req);
+      if (!validTopic(topic)) return send(res, 400, { error: 'Use 6 to 64 letters, digits, - or _ for the topic.' });
+      await reminders.send(topic, { title: 'Canvas Notes', message: 'Reminders will arrive here.', tags: ['alarm_clock'] }).catch(() => {
+        throw Object.assign(new Error("Couldn't reach the notification service."), { status: 502 });
+      });
+      return send(res, 200, { ok: true });
     }
     case 'GET /api/image-search':
       limit(fetchLimit, user);
