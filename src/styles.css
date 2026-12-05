@@ -4384,3 +4384,8 @@ body {
     display: none;
   }
 }
+.pane-into {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 10px;
+}

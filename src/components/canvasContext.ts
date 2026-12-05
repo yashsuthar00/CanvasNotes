@@ -5,7 +5,8 @@ export type DropTarget =
   | { kind: 'column'; id: string; index: number }
   | { kind: 'board'; id: string }
   // Another split pane: its board, and the pointer in that board's world.
-  | { kind: 'pane'; id: string; boardId: string; x: number; y: number; clientX: number; clientY: number };
+  // `into`: dropped on a board card there, so the cards go inside that board.
+  | { kind: 'pane'; id: string; boardId: string; x: number; y: number; clientX: number; clientY: number; into?: boolean };
 
 export interface DragState {
   ids: string[];

@@ -599,8 +599,21 @@ export function Canvas({ paneId = 'main', boardId }: { paneId?: string; boardId:
         const overBoard = over && over !== paneId ? getState().panes.find((pn) => pn.id === over)?.boardId : null;
         if (over && overBoard) {
           const w = screenToWorld(e.clientX, e.clientY, paneKey(over, overBoard));
-          target = { kind: 'pane', id: over, boardId: overBoard, x: w.x, y: w.y, clientX: e.clientX, clientY: e.clientY };
-        } else if (!crumb) target = computeDropTarget(p, g.ids);
+          // A board card under the pointer in that pane takes the cards inside it.
+          const { elements } = getState();
+          let into: El | null = null;
+          for (const [id, r] of allRects(over)) {
+            const b = elements[id];
+            if (b?.type === 'board' && !g.ids.includes(id) && contains(r, w) && (!into || b.z > into.z)) into = b;
+          }
+          markInto(into ? `.pane[data-pane="${over}"] [data-el="${into.id}"]` : null);
+          target = into
+            ? { kind: 'pane', id: over, boardId: into.id, x: w.x, y: w.y, clientX: e.clientX, clientY: e.clientY, into: true }
+            : { kind: 'pane', id: over, boardId: overBoard, x: w.x, y: w.y, clientX: e.clientX, clientY: e.clientY };
+        } else {
+          markInto(null);
+          if (!crumb) target = computeDropTarget(p, g.ids);
+        }
         setPaneDrop(target?.kind === 'pane' ? { pane: target.id, x: e.clientX, y: e.clientY, n: g.ids.length, mode: modeOf(e) } : null);
         setDrag({ ids: g.ids, dx, dy, startRects, target, startWorld: g.startWorld });
         break;
@@ -635,11 +648,20 @@ export function Canvas({ paneId = 'main', boardId }: { paneId?: string; boardId:
     const target = d.target;
     if (target?.kind === 'pane') {
       const start = d.startWorld ?? { x: 0, y: 0 };
+      let dx = target.x - start.x;
+      let dy = target.y - start.y;
+      if (target.into) {
+        // Inside a board card: placed to the right of what's already there, like moving to a board.
+        const box = union([...d.startRects.values()]);
+        const existing = Object.values(elements).filter((x) => x.parentId === target.boardId && x.section === 'canvas' && !x.columnId);
+        dx = (existing.length ? Math.max(...existing.map((x) => x.x + x.w)) + 60 : 80) - box.x;
+        dy = 80 - box.y;
+      }
       const go = (mode: TransferMode) => {
-        const landed = transferToBoard(d.ids, target.boardId, target.x - start.x, target.y - start.y, mode, d.startRects);
+        const landed = transferToBoard(d.ids, target.boardId, dx, dy, mode, d.startRects);
         if (!landed.length) return;
         setActivePane(target.id);
-        setState({ selection: landed });
+        if (!target.into) setState({ selection: landed });
       };
       const mode = modeOf(e);
       // No key held: ask, like a file manager does.
@@ -727,6 +749,7 @@ export function Canvas({ paneId = 'main', boardId }: { paneId?: string; boardId:
         }
         setDrag(null);
         setPaneDrop(null);
+        markInto(null);
         document.querySelectorAll('.crumb.drop-target').forEach((n) => n.classList.remove('drop-target'));
         break;
       }
@@ -882,6 +905,13 @@ export function Canvas({ paneId = 'main', boardId }: { paneId?: string; boardId:
       {!menu && active && <SelectionBar onMenu={setMenu} />}
     </CanvasContext.Provider>
   );
+}
+
+// The board card in another pane that dragged cards would go into.
+function markInto(selector: string | null) {
+  const next = selector ? document.querySelector(selector) : null;
+  document.querySelectorAll('.pane-into').forEach((n) => n !== next && n.classList.remove('pane-into'));
+  next?.classList.add('pane-into');
 }
 
 // Whether a custom board colour needs light text on top of it.

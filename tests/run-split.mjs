@@ -41,21 +41,21 @@ const drag = async (from, to, mods = []) => {
   };
 };
 
-await check('SP1', 'Split button adds a pane that lists every board; picking one opens it beside the first', async () => {
+await check('SP1', 'Split opens a second pane on the Home board itself (a real canvas); a board card opens there', async () => {
   assert((await p.$$('.pane-header')).length === 0, 'a single board shows pane headers');
   await p.click('.split-btn');
-  await p.waitForSelector('.board-picker');
-  const titles = await p.$$eval('.board-picker-title', (n) => n.map((x) => x.textContent));
-  assert(titles.includes('Home') && titles.includes('Alpha plans') && titles.includes('Beta ideas'), `picker lists ${titles}`);
-  await shot(p, 'new pane shows all boards');
-  await p.click('.board-picker-item:has-text("Beta ideas")');
+  await p.waitForSelector(`${paneSel(2)} .canvas [data-el="beta"]`);
+  assert(!(await p.$('.board-picker')), 'a list of names was shown instead of the board');
+  assert(await p.$eval(paneSel(2), (n) => n.classList.contains('pane-active')), 'new pane is not active');
+  await shot(p, 'new pane shows Home as a canvas');
+  await p.dblclick(`${paneSel(2)} [data-el="beta"]`);
   await p.waitForSelector(`${paneSel(2)} [data-el="b1"]`);
   assert((await p.$$('.pane')).length === 2, 'not two panes');
-  assert(await p.$eval(paneSel(2), (n) => n.classList.contains('pane-active')), 'new pane is not active');
   assert((await p.$eval('.crumb.current', (n) => n.textContent)).includes('Beta'), 'top bar does not follow the active pane');
   assert((await p.evaluate(() => location.hash)) === '#/b/beta', `hash ${await p.evaluate(() => location.hash)}`);
   const [l, r] = [await box(paneSel(1)), await box(paneSel(2))];
   assert(r.x > l.x + l.width - 10 && Math.abs(l.width - r.width) < 4, 'panes are not side by side');
+  assert((await p.$eval(`${paneSel(1)} [data-el="a1"]`, (n) => !!n)), 'first pane lost its board');
   await shot(p, 'two boards side by side');
   fact(`panes ${Math.round(l.width)} + ${Math.round(r.width)} px wide`);
 });
@@ -65,8 +65,11 @@ await check('SP2', 'Clicking a pane makes it active; the same board can open twi
   assert(await p.$eval(paneSel(1), (n) => n.classList.contains('pane-active')), 'first pane not active after click');
   assert((await p.evaluate(() => location.hash)) === '#/b/alpha', 'hash did not follow');
   await p.keyboard.press('Control+Backslash');
-  await p.waitForSelector('.board-picker');
-  await p.click('.board-picker-item:has-text("Alpha plans")');
+  await p.waitForSelector(`${paneSel(3)} [data-el="alpha"]`);
+  // The board list is still there from the pane's title.
+  await p.click(`${paneSel(3)} .pane-title`);
+  await p.waitForSelector(`${paneSel(3)} .board-picker`);
+  await p.click(`${paneSel(3)} .board-picker-item:has-text("Alpha plans")`);
   await p.waitForSelector(`${paneSel(3)} [data-el="a1"]`);
   assert((await p.$$('[data-el="a1"]')).length === 2, 'same board not shown twice');
   const t = (i) => p.$eval(`${paneSel(i)} .world`, (n) => n.style.transform);
@@ -174,6 +177,37 @@ await check('SP7', 'A file dropped from outside lands in the pane it is dropped 
   assert(await p.$eval(paneSel(2), (n) => n.classList.contains('pane-active')), 'drop did not activate the pane');
 });
 
+await check('SP10', 'Dropping on a board card in another pane puts the cards inside that board', async () => {
+  await p.click(`${paneSel(1)} .pane-title`);
+  await p.click(`${paneSel(1)} .board-picker-item:has-text("Home")`);
+  await p.waitForSelector(`${paneSel(1)} [data-el="beta"]`);
+  await p.click(`${paneSel(2)} .pane-title`);
+  await p.click(`${paneSel(2)} .board-picker-item:has-text("Alpha plans")`);
+  await p.waitForSelector(`${paneSel(2)} [data-el="a2"]`);
+  const b = await box(`${paneSel(1)} [data-el="beta"]`);
+  const end = await drag(`${paneSel(2)} [data-el="a2"]`, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, ['Shift']);
+  assert(await p.$eval(`${paneSel(1)} [data-el="beta"]`, (n) => n.classList.contains('pane-into')), 'board card not highlighted');
+  await shot(p, 'dragging onto a board card in the other pane');
+  await end();
+  const a2 = (await server()).a2;
+  assert(a2.parentId === 'beta', `a2 is in ${a2.parentId}`);
+  assert(!(await p.$('.pane-into')), 'highlight left behind');
+});
+
+await check('SP11', 'A board moved to the Trash while open in another pane: that pane goes Home', async () => {
+  await p.click(`${paneSel(2)} .pane-title`);
+  await p.click(`${paneSel(2)} .board-picker-item:has-text("Beta ideas")`);
+  await p.waitForSelector(`${paneSel(2)} [data-el="b1"]`);
+  await p.click(`${paneSel(1)} [data-el="beta"]`);
+  await p.keyboard.press('Delete');
+  await p.waitForSelector(`${paneSel(2)} [data-el="alpha"]`);
+  assert(!(await p.$(`${paneSel(2)} [data-el="b1"]`)), 'trashed board still shown');
+  assert((await p.$eval(`${paneSel(2)} .pane-title`, (n) => n.textContent)).includes('Home'), 'pane title not Home');
+  await p.click(`${paneSel(1)} .pane-title`);
+  await p.click(`${paneSel(1)} .board-picker-item:has-text("Alpha plans")`);
+  await p.waitForSelector(`${paneSel(1)} [data-el="a3"]`);
+});
+
 await check('SP8', 'The layout comes back after a reload; closing panes returns to one board', async () => {
   await p.click(`${paneSel(1)} .canvas`, { position: { x: 500, y: 300 } });
   await wait(400);
@@ -185,7 +219,7 @@ await check('SP8', 'The layout comes back after a reload; closing panes returns 
   await p.click(`${paneSel(2)} .pane-header .pane-btn[aria-label="Close this pane"]`);
   await wait(200);
   assert((await p.$$('.pane')).length === 1 && (await p.$$('.pane-header')).length === 0, 'not back to one board');
-  assert(await p.$('[data-el="a2"]'), 'remaining pane lost its board');
+  assert(await p.$('[data-el="a3"]'), 'remaining pane lost its board');
 });
 
 await check('SP9', 'On a phone the panes stack one above the other', async () => {
@@ -194,8 +228,7 @@ await check('SP9', 'On a phone the panes stack one above the other', async () =>
   await q.goto(`${B}/#/b/alpha`);
   await q.waitForSelector('.canvas');
   await q.click('.split-btn');
-  await q.click('.board-picker-item:has-text("Beta ideas")');
-  await q.waitForSelector('[data-el="b1"]');
+  await q.waitForSelector('.pane:nth-of-type(2) [data-el="alpha"]');
   const [a, b] = [await q.locator('.pane').nth(0).boundingBox(), await q.locator('.pane').nth(1).boundingBox()];
   assert(b.y > a.y + a.height - 10 && a.width > 370, `not stacked: ${JSON.stringify([a, b])}`);
   await shot(q, 'phone stacked panes');

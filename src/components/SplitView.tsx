@@ -4,7 +4,7 @@
 // another are moved (Shift), copied (Ctrl) or linked (Ctrl Shift); with no key
 // held a small menu asks, the way a file manager does.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { boardPath, closePane, getState, openInPane, setActivePane, toggleMaximize, useStore, type Pane } from '../store';
+import { boardPath, closePane, getState, openInPane, setActivePane, setPaneBoard, toggleMaximize, useStore, type Pane } from '../store';
 import { ROOT_ID } from '../types';
 import { t } from '../i18n';
 import type { TransferMode } from '../actions';
@@ -241,7 +241,7 @@ export function SplitView({ localeVersion }: { localeVersion: number }) {
               {picking ? (
                 <PickerHost pane={pane} />
               ) : (
-                <Canvas key={`${pane.id}:${pane.boardId}:${localeVersion}`} paneId={pane.id} boardId={pane.boardId!} />
+                <PaneCanvas pane={pane} localeVersion={localeVersion} />
               )}
             </div>
             <PaneDropHighlight id={pane.id} />
@@ -274,4 +274,19 @@ function choose(paneId: string, boardId: string) {
 function PaneDropHighlight({ id }: { id: string }) {
   const on = useSyncExternalStore(subscribe, () => getPaneDrop()?.pane === id);
   return on ? <div className="pane-drop-target" aria-hidden /> : null;
+}
+
+// A board moved to the Trash (or deleted elsewhere) while open in a pane: the pane goes Home.
+function PaneCanvas({ pane, localeVersion }: { pane: Pane; localeVersion: number }) {
+  const gone = useStore((s) => {
+    const b = pane.boardId!;
+    if (!s.loaded || b === ROOT_ID || b === s.publicRoot) return false;
+    const el = s.elements[b];
+    return !el || el.type !== 'board' || el.section !== 'canvas';
+  });
+  useEffect(() => {
+    if (gone) setPaneBoard(pane.id, getState().publicRoot ?? ROOT_ID);
+  }, [gone, pane.id]);
+  if (gone) return null;
+  return <Canvas key={`${pane.id}:${pane.boardId}:${localeVersion}`} paneId={pane.id} boardId={pane.boardId!} />;
 }

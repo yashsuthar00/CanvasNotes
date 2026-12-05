@@ -616,10 +616,20 @@ export function setActivePane(id: string) {
   syncHash();
 }
 
+// A new pane opens on Home: the full board, where any board card can be opened.
 export function addPane() {
   const id = uid();
-  setState({ panes: [...state.panes, { id, boardId: null }], maxPane: null });
+  setState({ panes: [...state.panes, { id, boardId: state.publicRoot ?? ROOT_ID }], maxPane: null });
+  setActivePane(id);
   return id;
+}
+
+// Shows another board in a pane without making it active (or with, if it already is).
+export function setPaneBoard(id: string, boardId: string) {
+  if (id === state.activePane) {
+    setState({ boardId, selection: [], editingId: null, tool: null });
+    syncHash();
+  } else setState({ panes: state.panes.map((p) => (p.id === id ? { ...p, boardId } : p)) });
 }
 
 export function openInPane(id: string, boardId: string) {
