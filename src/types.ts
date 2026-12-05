@@ -51,6 +51,8 @@ export interface BoardContent {
   publicToken?: string | null;
   // Home only: where reminders are sent as phone notifications.
   notify?: { topic: string; appUrl: string } | null;
+  // Home only: the phone set-up was offered once (after the first reminder).
+  notifyAsked?: boolean;
 }
 export interface AliasContent {
   boardId: string;
@@ -148,6 +150,8 @@ export interface ReminderContent {
   tz: string;
   repeat: 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
   note?: string;
+  // Attached to a card: the card's name when it was set (for phone alerts).
+  name?: string;
   // The latest occurrence marked Done (epoch ms).
   doneThrough?: number | null;
   // Snoozed: which occurrence, and until when.
@@ -236,6 +240,8 @@ export interface ElementOf<T extends ElementType> {
   syncId?: string | null;
   // Cards with the same groupId are selected, moved and deleted together.
   groupId?: string | null;
+  // A reminder attached to this card (right-click → Remind Me).
+  remind?: ReminderContent | null;
   // Colour as a strip along the top instead of the whole background.
   colorStrip?: boolean;
   reactions?: string[];

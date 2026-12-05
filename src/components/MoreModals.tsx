@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { getState, load, patchElement, setState, toast, useElement } from '../store';
-import type { ElementOf } from '../types';
+import { getState, load, patchElement, setState, toast, useElement, useStore } from '../store';
+import { ROOT_ID, type ElementOf } from '../types';
 import * as api from '../api';
 import { addAiIdeas, insertSearchImage, type ImageResult } from '../moreActions';
 import { formatSize } from '../elements/ElementBody';
@@ -24,7 +24,7 @@ function useEscape() {
   }, []);
 }
 
-function Dialog({ title, children, wide }: { title: string; children: React.ReactNode; wide?: boolean }) {
+export function Dialog({ title, children, wide }: { title: string; children: React.ReactNode; wide?: boolean }) {
   useEscape();
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && close()}>
@@ -305,7 +305,7 @@ export function BoardPasswordModal({ id, mode }: { id: string; mode: 'set' | 'un
 const MIN_PASSWORD = 8;
 
 // Reminders as phone notifications, through the free ntfy app.
-function PhoneReminders() {
+export function PhoneReminders({ heading = true }: { heading?: boolean }) {
   const saved = notifySettings()?.topic ?? '';
   const [topic, setTopic] = useState(saved || randomTopic());
   const [state, setState] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -328,10 +328,13 @@ function PhoneReminders() {
   };
   return (
     <div className="export-section account-section">
-      <h3>{t('Reminders on your phone')}</h3>
-      <p className="side-sub">
-        {t('Install the free ntfy app, subscribe to this topic, then Save. Anyone who knows the topic can read the alerts, so keep it long and random.')}
-      </p>
+      {heading && <h3>{t('Reminders on your phone')}</h3>}
+      {heading && (
+        <p className="side-sub">
+          {t('Install the free ntfy app, subscribe to this topic, then Save. Anyone who knows the topic can read the alerts, so keep it long and random.')}
+        </p>
+      )}
+      <p className="side-sub">{t('Five random words are easy to remember and impossible to guess. Write it down: it is also your password for these alerts.')}</p>
       <div className="notify-row">
         <input aria-label={t('ntfy topic')} value={topic} maxLength={64} spellCheck={false} onChange={(e) => setTopic(e.target.value.trim())} />
         <button onClick={save} disabled={topic === saved}>
@@ -339,6 +342,7 @@ function PhoneReminders() {
         </button>
       </div>
       <div className="notify-row">
+        <button onClick={() => setTopic(randomTopic())}>{t('New phrase')}</button>
         <button onClick={() => void test()} disabled={busy || !validTopic(topic)}>
           {t('Send a test')}
         </button>
@@ -349,7 +353,34 @@ function PhoneReminders() {
         )}
       </div>
       {state && <p className={state.kind === 'error' ? 'error-text' : 'side-sub'}>{state.text}</p>}
+      {/^(localhost|127\.|\[::1\])/.test(location.hostname) && <p className="side-sub">{t('Tip: save this from your phone, so tapping an alert opens Canvas Notes there.')}</p>}
     </div>
+  );
+}
+
+// Offered once after the first reminder; later from the bell or Account.
+export function PhoneSetupModal() {
+  // Asked = no phone set up yet (the button says Not now until it is saved).
+  const asked = !useStore((s) => {
+    const root = s.elements[ROOT_ID];
+    return root?.type === 'board' && !!root.content.notify?.topic;
+  });
+  return (
+    <Dialog title="Reminders on your phone">
+      <div className="phone-setup">
+        {asked && <p>{t('Want reminders on your phone too, even when Canvas Notes is closed?')}</p>}
+        <ol className="phone-steps">
+          <li>{t('Install the free ntfy app (Android or iPhone).')}</li>
+          <li>{t('In ntfy, tap + and subscribe to the phrase below.')}</li>
+          <li>{t('Save here, then Send a test.')}</li>
+        </ol>
+        <PhoneReminders heading={false} />
+        <div className="phone-setup-foot">
+          <button onClick={close}>{asked ? t('Not now') : t('Done')}</button>
+        </div>
+        {asked && <p className="side-sub">{t('You can set this up any time from the bell or Account.')}</p>}
+      </div>
+    </Dialog>
   );
 }
 

@@ -29,7 +29,7 @@ import {
   createElement,
 } from '../actions';
 import { startRecording } from '../voice';
-import { downloadIcs, markDone, openGoogleCalendar } from '../reminders';
+import { downloadIcs, markDone, openGoogleCalendar, quickAt, removeCardReminder, setCardReminder } from '../reminders';
 import { reminderState } from '../../shared/recur.mjs';
 import { openDrawing } from '../elements/Sketch';
 import {
@@ -258,6 +258,24 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
             {t('Top strip')}
           </button>
         </div>
+      )}
+
+      {single && single.type !== 'reminder' && single.type !== 'label' && (
+        <Sub id="remind" label={single.remind ? 'Reminder' : 'Remind Me'}>
+          {single.remind && reminderState(single.remind, Date.now()).kind !== 'next' && <Item onClick={() => markDone(single.id)}>{t('Mark Done')}</Item>}
+          <Item onClick={() => setCardReminder(single.id, { at: quickAt('hour'), repeat: 'none', title: single.remind?.title, note: single.remind?.note })}>{t('In 1 hour')}</Item>
+          <Item onClick={() => setCardReminder(single.id, { at: quickAt('evening'), repeat: 'none', title: single.remind?.title, note: single.remind?.note })}>{t('This evening (8 PM)')}</Item>
+          <Item onClick={() => setCardReminder(single.id, { at: quickAt('tomorrow'), repeat: 'none', title: single.remind?.title, note: single.remind?.note })}>{t('Tomorrow morning (9 AM)')}</Item>
+          <Item onClick={() => setCardReminder(single.id, { at: quickAt('monday'), repeat: 'none', title: single.remind?.title, note: single.remind?.note })}>{t('Next Monday (9 AM)')}</Item>
+          <Item onClick={() => setState({ modal: { kind: 'remind', id: single.id } })}>{single.remind ? t('Edit Reminder…') : t('Custom…')}</Item>
+          {single.remind && (
+            <>
+              <Item onClick={() => openGoogleCalendar(single.id)}>{t('Add to Google Calendar')}</Item>
+              <Item onClick={() => downloadIcs(single.id)}>{t('Download for Any Calendar (.ics)')}</Item>
+              <Item danger onClick={() => removeCardReminder(single.id)}>{t('Remove Reminder')}</Item>
+            </>
+          )}
+        </Sub>
       )}
 
       {/* type-specific actions */}

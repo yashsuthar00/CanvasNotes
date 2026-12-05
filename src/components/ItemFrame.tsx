@@ -4,6 +4,7 @@ import { ElementBody } from '../elements/ElementBody';
 import { CardExtras } from '../elements/MoreBodies';
 import { useCanvas } from './canvasContext';
 import { t } from '../i18n';
+import { RemindBadge } from './Reminders';
 
 const RESIZABLE = new Set(['note', 'heading', 'todo', 'image', 'link', 'column', 'file', 'voice', 'reminder', 'swatch', 'sketch', 'table', 'document', 'comment']);
 
@@ -59,6 +60,7 @@ export const ItemFrame = memo(function ItemFrame({ id, inColumn = false }: { id:
     >
       <ElementBody el={el} editing={editing} selected={selected} />
       <CardExtras el={el} />
+      {el.remind && <RemindBadge el={el} />}
       {selected && !inColumn && !editing && !el.locked && RESIZABLE.has(el.type) && <div className="resize-handle" data-resize title={t('Drag to resize')} />}
     </div>
   );

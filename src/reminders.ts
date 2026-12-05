@@ -1,10 +1,11 @@
 // Reminder cards: Done / Snooze, the in-app alert (sound, message, browser
 // notification), calendar links, and the phone-notification settings.
 import { useSyncExternalStore } from 'react';
-import { reminderState, wallClock, zonedEpoch, parseAt } from '../shared/recur.mjs';
+import { reminderOf, reminderState, wallClock, zonedEpoch, parseAt } from '../shared/recur.mjs';
 import { addElements, getState, makeElement, navigate, patchElement, setState, subscribeState, toast } from './store';
-import { ROOT_ID, SYSTEM_PARENT, type El, type ElementOf, type ReminderContent } from './types';
-import { boardUrl } from './actions';
+import { ROOT_ID, SYSTEM_PARENT, type El, type ReminderContent } from './types';
+import { boardUrl, plainText } from './actions';
+import { TYPE_LABEL } from './components/Panels';
 import { downloadText, safeFileName } from './markdown';
 import { getLang, t } from './i18n';
 
@@ -37,36 +38,92 @@ export const useNow = () =>
 
 // ---------------------------------------------------------------- actions
 
-const reminder = (id: string) => {
+// Any card with a reminder: a Reminder card, or one attached by right-click.
+export const reminderFor = (id: string) => {
   const el = getState().elements[id];
-  return el?.type === 'reminder' ? el : null;
+  const r = reminderOf(el) as ReminderContent | null;
+  return el && r ? { el, r } : null;
 };
 
-export function markDone(id: string) {
-  const el = reminder(id);
+// What the reminder is called: its own title, else the card's text or kind.
+export function reminderTitle(el: El, r: ReminderContent) {
+  if (el.type === 'reminder' || r.title) return r.title;
+  const text = plainText(el).split('\n').find((l) => l.trim())?.trim();
+  return text ? (text.length > 80 ? `${text.slice(0, 79)}…` : text) : t(TYPE_LABEL[el.type]);
+}
+
+function patchReminder(id: string, patch: Partial<ReminderContent>) {
+  const el = getState().elements[id];
   if (!el) return;
-  const s = reminderState(el.content, Date.now());
+  if (el.type === 'reminder') patchElement(id, { content: patch });
+  else if (el.remind) patchElement(id, { remind: { ...el.remind, ...patch } });
+}
+
+export function markDone(id: string) {
+  const found = reminderFor(id);
+  if (!found) return;
+  const s = reminderState(found.r, Date.now());
   if (s.kind === 'next') return;
-  patchElement(id, { content: { doneThrough: s.occurrence, snoozeUntil: null, snoozedFor: null } });
+  patchReminder(id, { doneThrough: s.occurrence, snoozeUntil: null, snoozedFor: null });
   dismissAlert(id);
   closeNotification(id);
 }
 
 export function snooze(id: string, minutes: number | 'tomorrow') {
-  const el = reminder(id);
-  if (!el) return;
-  const s = reminderState(el.content, Date.now());
+  const found = reminderFor(id);
+  if (!found) return;
+  const { r } = found;
+  const s = reminderState(r, Date.now());
   if (s.kind === 'next') return;
   let until = Date.now() + (typeof minutes === 'number' ? minutes : 0) * 60_000;
   if (minutes === 'tomorrow') {
-    const w = wallClock(Date.now() + 86_400_000, el.content.tz);
-    until = zonedEpoch(w.y, w.m, w.d, 9, 0, el.content.tz);
+    const w = wallClock(Date.now() + 86_400_000, r.tz);
+    until = zonedEpoch(w.y, w.m, w.d, 9, 0, r.tz);
   }
-  patchElement(id, { content: { snoozedFor: s.occurrence, snoozeUntil: until } });
+  patchReminder(id, { snoozedFor: s.occurrence, snoozeUntil: until });
   dismissAlert(id);
   closeNotification(id);
   remember(`${id}:soon`, `soon:${until}`);
-  toast(t('Snoozed until {time}', { time: formatWhen(until, el.content.tz) }));
+  toast(t('Snoozed until {time}', { time: formatWhen(until, r.tz) }));
+}
+
+const two = (n: number) => String(n).padStart(2, '0');
+const atString = (epoch: number, tz: string) => {
+  const w = wallClock(epoch, tz);
+  return `${w.y}-${two(w.m)}-${two(w.d)}T${two(w.h)}:${two(w.mi)}`;
+};
+
+// Right-click → Remind Me quick picks, as a time in this zone.
+export type QuickPick = 'hour' | 'evening' | 'tomorrow' | 'monday';
+export function quickAt(pick: QuickPick, tz = zone(), now = Date.now()) {
+  const today = wallClock(now, tz);
+  const at = (days: number, h: number) => {
+    const w = wallClock(now + days * 86_400_000, tz);
+    return zonedEpoch(w.y, w.m, w.d, h, 0, tz);
+  };
+  if (pick === 'hour') return atString(Math.ceil((now + 3_600_000) / 60_000) * 60_000, tz);
+  if (pick === 'evening') return atString(at(today.h * 60 + today.mi < 19 * 60 + 30 ? 0 : 1, 20), tz);
+  if (pick === 'tomorrow') return atString(at(1, 9), tz);
+  return atString(at(((8 - today.wd) % 7) || 7, 9), tz);
+}
+
+// Attach (or replace) a reminder on a card.
+export function setCardReminder(id: string, r: Pick<ReminderContent, 'at' | 'repeat'> & Partial<ReminderContent>) {
+  const el = getState().elements[id];
+  if (!el || el.type === 'reminder') return;
+  const tz = r.tz || zone();
+  const name = reminderTitle(el, { title: '', at: r.at, tz, repeat: r.repeat }).slice(0, 200);
+  patchElement(id, { remind: { title: r.title?.trim() ?? '', name, note: r.note ?? '', tz, at: r.at, repeat: r.repeat, doneThrough: null, snoozedFor: null, snoozeUntil: null } });
+  remember(`${id}:soon`, '');
+  askToNotify();
+  const p = parseAt(r.at);
+  if (p) toast(t('Reminder set: {time}', { time: formatWhen(zonedEpoch(p.y, p.m, p.d, p.h, p.mi, tz), tz) }));
+}
+
+export function removeCardReminder(id: string) {
+  patchElement(id, { remind: null });
+  dismissAlert(id);
+  closeNotification(id);
 }
 
 export function formatWhen(epoch: number, tz: string) {
@@ -111,23 +168,23 @@ function span(c: ReminderContent) {
 }
 
 const cardLink = (el: El) => `${boardUrl(el.parentId)}/c/${el.id}`;
-const details = (el: ElementOf<'reminder'>) => [el.content.note, `Canvas Notes: ${cardLink(el)}`].filter(Boolean).join('\n\n');
+const details = (el: El, r: ReminderContent) => [r.note, `Canvas Notes: ${cardLink(el)}`].filter(Boolean).join('\n\n');
 
-export function googleCalendarUrl(el: ElementOf<'reminder'>) {
-  const [start, end] = span(el.content);
-  const q = new URLSearchParams({ action: 'TEMPLATE', text: el.content.title, dates: `${start}/${end}`, ctz: el.content.tz, details: details(el) });
-  const rule = RRULE[el.content.repeat];
+export function googleCalendarUrl(el: El, r: ReminderContent) {
+  const [start, end] = span(r);
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: reminderTitle(el, r), dates: `${start}/${end}`, ctz: r.tz, details: details(el, r) });
+  const rule = RRULE[r.repeat];
   if (rule) q.set('recur', rule);
   return `https://calendar.google.com/calendar/render?${q}`;
 }
 
 export function openGoogleCalendar(id: string) {
-  const el = reminder(id);
-  if (!el || !parseAt(el.content.at)) return;
-  window.open(googleCalendarUrl(el), '_blank', 'noopener');
+  const found = reminderFor(id);
+  if (!found || !parseAt(found.r.at)) return;
+  window.open(googleCalendarUrl(found.el, found.r), '_blank', 'noopener');
 }
 
-const icsText = (s: string) => s.replace(/[\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
+const icsText = (s: string) => s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
 // Lines longer than 75 bytes are folded, as the format asks (never inside a character).
 function fold(line: string) {
   const out: string[] = [];
@@ -147,10 +204,10 @@ function fold(line: string) {
   return out.join('\r\n ');
 }
 
-export function icsFor(el: ElementOf<'reminder'>) {
-  const [start, end] = span(el.content);
+export function icsFor(el: El, r: ReminderContent) {
+  const [start, end] = span(r);
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const tz = el.content.tz;
+  const title = reminderTitle(el, r);
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -158,16 +215,16 @@ export function icsFor(el: ElementOf<'reminder'>) {
     'BEGIN:VEVENT',
     `UID:${el.id}@canvasnotes`,
     `DTSTAMP:${stamp}`,
-    `DTSTART;TZID=${tz}:${start}`,
-    `DTEND;TZID=${tz}:${end}`,
-    ...(RRULE[el.content.repeat] ? [RRULE[el.content.repeat]] : []),
-    `SUMMARY:${icsText(el.content.title)}`,
-    `DESCRIPTION:${icsText(details(el))}`,
+    `DTSTART;TZID=${r.tz}:${start}`,
+    `DTEND;TZID=${r.tz}:${end}`,
+    ...(RRULE[r.repeat] ? [RRULE[r.repeat]] : []),
+    `SUMMARY:${icsText(title)}`,
+    `DESCRIPTION:${icsText(details(el, r))}`,
     `URL:${cardLink(el)}`,
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
     'TRIGGER:PT0M',
-    `DESCRIPTION:${icsText(el.content.title)}`,
+    `DESCRIPTION:${icsText(title)}`,
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR',
@@ -176,9 +233,9 @@ export function icsFor(el: ElementOf<'reminder'>) {
 }
 
 export function downloadIcs(id: string) {
-  const el = reminder(id);
-  if (!el || !parseAt(el.content.at)) return;
-  downloadText(`${safeFileName(el.content.title || 'reminder')}.ics`, icsFor(el), 'text/calendar');
+  const found = reminderFor(id);
+  if (!found || !parseAt(found.r.at)) return;
+  downloadText(`${safeFileName(reminderTitle(found.el, found.r) || 'reminder')}.ics`, icsFor(found.el, found.r), 'text/calendar');
 }
 
 // ---------------------------------------------------------------- alerts in the app
@@ -272,11 +329,21 @@ function act(action: string, id: string) {
 const fromLink = typeof location !== 'undefined' ? location.hash.match(/\?reminder=(done|snooze)$/) : null;
 if (fromLink) history.replaceState(null, '', location.href.replace(/\?reminder=\w+$/, ''));
 
-async function notify(el: ElementOf<'reminder'>, occurrence: number) {
+// A picture of the card, when it has one (shown in pop-ups and notifications).
+export function cardPicture(el: El): string | null {
+  if (el.type === 'image' && el.content.src) return el.content.src;
+  if (el.type === 'link' && el.content.image) return el.content.image;
+  return null;
+}
+
+async function notify(el: El, r: ReminderContent, occurrence: number) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   const board = boardTitle(el);
-  const body = [[formatWhen(occurrence, el.content.tz), board].filter(Boolean).join(' · '), el.content.note].filter(Boolean).join('\n');
+  const title = `⏰ ${reminderTitle(el, r)}`;
+  const body = [[formatWhen(occurrence, r.tz), board].filter(Boolean).join(' · '), r.note].filter(Boolean).join('\n');
+  const picture = cardPicture(el);
   const options = {
+    ...(picture ? { image: new URL(picture, location.href).href } : {}),
     body,
     icon: '/icon-192.png',
     badge: '/icon-192.png',
@@ -289,9 +356,9 @@ async function notify(el: ElementOf<'reminder'>, occurrence: number) {
     ],
   };
   const reg = await worker;
-  if (reg) return reg.showNotification(`⏰ ${el.content.title}`, options).catch(() => {});
+  if (reg) return reg.showNotification(title, options).catch(() => {});
   const { actions: _, ...plain } = options;
-  const n = new Notification(`⏰ ${el.content.title}`, plain);
+  const n = new Notification(title, plain);
   n.onclick = () => {
     window.focus();
     goToCard(el);
@@ -310,14 +377,15 @@ function checkDue() {
   const seen = alerted();
   const now = Date.now();
   let next = alerts.filter((a) => {
-    const el = elements[a.id];
-    if (el?.type !== 'reminder' || el.section !== 'canvas') return false;
-    const s = reminderState(el.content, now);
+    const r = reminderOf(elements[a.id]);
+    if (!r) return false;
+    const s = reminderState(r, now);
     return a.kind === 'due' ? s.kind === 'due' && s.key === a.key : s.kind !== 'due';
   });
   for (const el of Object.values(elements)) {
-    if (el.type !== 'reminder' || el.section !== 'canvas' || !el.content.title) continue;
-    const s = reminderState(el.content, now);
+    const r = reminderOf(el) as ReminderContent | null;
+    if (!r || (el.type === 'reminder' && !r.title)) continue;
+    const s = reminderState(r, now);
     if (s.kind === 'due') {
       if (seen[el.id] === s.key) continue;
       remember(el.id, s.key);
@@ -325,7 +393,7 @@ function checkDue() {
       // Long overdue (the app was closed): show it, but no sound or system pop-up.
       if (now - s.at < 10 * 60_000) {
         chime();
-        void notify(el, s.occurrence);
+        void notify(el, r, s.occurrence);
       }
     } else if (s.at !== null && s.at - now <= SOON_MS && s.at > now) {
       const key = `soon:${s.at}`;
@@ -352,6 +420,7 @@ const cardFromHash = () => location.hash.match(/^#\/b\/[\w-]+\/c\/([\w-]+)/)?.[1
 // Asked once, when the first reminder is saved (it needs a click to ask).
 export function askToNotify() {
   if (typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission().catch(() => {});
+  maybeAskPhoneSetup();
 }
 
 // ---------------------------------------------------------------- phone notifications (ntfy)
@@ -366,12 +435,39 @@ export function notifySettings(): NotifySettings | null {
   return (root?.type === 'board' && root.content.notify) || null;
 }
 
-export function saveNotifySettings(topic: string) {
-  const notify = topic ? { topic, appUrl: location.origin } : null;
+function patchRoot(content: { notify?: NotifySettings | null; notifyAsked?: boolean }) {
   const root = getState().elements[ROOT_ID];
-  if (root?.type === 'board') patchElement(ROOT_ID, { content: { notify } });
-  else addElements([makeElement('board', { id: ROOT_ID, parentId: SYSTEM_PARENT, content: { title: 'Home', notify } })], { select: false });
+  if (root?.type === 'board') patchElement(ROOT_ID, { content }, { history: false });
+  else addElements([makeElement('board', { id: ROOT_ID, parentId: SYSTEM_PARENT, content: { title: 'Home', ...content } })], { select: false });
 }
 
-export const randomTopic = () => `canvasnotes-${Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('')}`;
+export function saveNotifySettings(topic: string) {
+  patchRoot({ notify: topic ? { topic, appUrl: location.origin } : null, notifyAsked: true });
+}
+
+// After the first reminder (once, on any device): offer to set up phone alerts.
+export function maybeAskPhoneSetup() {
+  const { readOnly, elements } = getState();
+  const root = elements[ROOT_ID];
+  if (readOnly || notifySettings() || (root?.type === 'board' && root.content.notifyAsked)) return;
+  patchRoot({ notifyAsked: true });
+  setState({ modal: { kind: 'phoneSetup' } });
+}
+
+// A topic you can remember but nobody can guess: five random words and a
+// number, e.g. "amber-falcon-river-velvet-orbit-4821" (about 50 bits of chance).
+const WORDS = (
+  'amber anchor apple arrow aspen atlas autumn badge bamboo banner basil beacon berry birch bison blaze bloom border breeze brick bridge brook bubble cabin cactus camel candle canyon carbon cargo castle cedar cello chalk cherry cider cinder citrus clover cobalt comet copper coral cotton crane crater crystal cube dahlia daisy delta denim desert dragon drift dune eagle ember emerald falcon feather fern fiddle fig flame flint forest fossil fox frost galaxy garnet gecko ginger glacier globe granite grape gravel harbor hazel heron honey horizon husky iceberg indigo iris island ivory jade jasmine jelly juniper kayak kettle kiwi koala lagoon lantern lava lemon lily linen lotus lunar magnet mango maple marble meadow melon meteor mint mirror monsoon moss nectar needle nickel nova oak oasis ocean olive onyx opal orbit orchid otter owl paddle panda paper parrot pearl pebble pepper petal pilot pine planet plum polar poppy prism pumpkin quartz quill rabbit radar rain raven reef ribbon river robin rocket ruby saffron sage salmon sand satin saturn scarlet shadow shell silver sketch sky slate snow sonic spark spruce squid star stone storm sugar summit sun swan tango thistle thunder tiger timber topaz tulip tundra turtle velvet violet walnut willow winter wolf yarrow zebra zephyr'
+).split(' ');
+export function randomTopic() {
+  const words: string[] = [];
+  const pick = new Uint32Array(1);
+  while (words.length < 5) {
+    crypto.getRandomValues(pick);
+    const word = WORDS[pick[0] % WORDS.length];
+    if (!words.includes(word)) words.push(word);
+  }
+  crypto.getRandomValues(pick);
+  return `${words.join('-')}-${1000 + (pick[0] % 9000)}`;
+}
 export const validTopic = (topic: string) => /^[\w-]{6,64}$/.test(topic);

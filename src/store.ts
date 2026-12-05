@@ -16,7 +16,9 @@ export type Modal =
   | { kind: 'imageSearch'; at?: { x: number; y: number; columnId?: string | null; index?: number } }
   | { kind: 'aiIdeas'; at?: { x: number; y: number } }
   | { kind: 'boardPassword'; id: string; mode: 'set' | 'unlock' | 'remove' }
-  | { kind: 'account' };
+  | { kind: 'account' }
+  | { kind: 'remind'; id: string }
+  | { kind: 'phoneSetup' };
 export type Theme = 'system' | 'light' | 'dark';
 
 export interface State {

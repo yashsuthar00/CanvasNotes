@@ -41,10 +41,11 @@ const ops = (p, list) => p.request.post(`${B}/api/ops`, { data: { ops: list } })
 const state = async (p) => Object.fromEntries((await (await p.request.get(`${B}/api/state`)).json()).elements.map((e) => [e.id, e]));
 const sentFor = (title) => sent.filter((m) => m.title.endsWith(title));
 
-async function open(options = {}) {
+async function open({ firstTime, ...options } = {}) {
   const p = await suite.newPage({ timezoneId: TZ, ...options });
   await suite.signup(p, B, `rem-${rand()}@example.com`, 'owner-password');
   await ops(p, [el('rb', 'board', { parentId: 'root', w: 110, content: { title: 'Bugs' } })]);
+  if (!firstTime) await ops(p, [el('root', 'board', { parentId: '__system', content: { title: 'Home', notifyAsked: true } })]);
   await p.goto(`${B}/#/b/rb`);
   await p.waitForSelector('.toolbar');
   await wait(300);
@@ -306,6 +307,132 @@ await check('R12', 'System notification: icon, board and time, with Done and Sno
   const left = await q.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).length);
   assert(left === 0, `${left} notifications left`);
   fact(JSON.stringify(n));
+});
+
+await check('R13', 'Right-click a screenshot → Remind Me → Tomorrow morning: a bell with the time on the card; Custom edits it; Remove takes it off', async () => {
+  const q = await open();
+  await ops(q, [el('shot1', 'image', { x: 200, y: 160, w: 260, content: { src: '/icon-512.png', caption: 'Login bug screenshot' } })]);
+  await q.reload();
+  await q.locator('[data-el="shot1"]').waitFor();
+  await q.locator('[data-el="shot1"]').click({ button: 'right' });
+  await q.locator('.menu button.has-sub', { hasText: 'Remind Me' }).click();
+  await shot(q, 'remind menu');
+  await q.locator('.menu-sub button', { hasText: 'Tomorrow morning' }).click();
+  await q.locator('[data-el="shot1"] .remind-badge').waitFor();
+  const badge = await q.locator('[data-el="shot1"] .remind-badge').innerText();
+  assert(/Tomorrow 9:00/i.test(badge), badge);
+  await wait(900);
+  const r = (await state(q)).shot1.remind;
+  const w = wallClock(Date.now() + 86_400_000, TZ);
+  const two = (n) => String(n).padStart(2, '0');
+  assert(r.at === `${w.y}-${two(w.m)}-${two(w.d)}T09:00` && r.name === 'Login bug screenshot' && r.repeat === 'none', JSON.stringify(r));
+  await shot(q, 'badge');
+  // Click the bell: edit it.
+  await q.locator('[data-el="shot1"] .remind-badge').click();
+  await q.locator('.remind-modal').waitFor();
+  assert(/Login bug screenshot/.test(await q.locator('.remind-target').innerText()), 'no card name');
+  await q.locator('.remind-modal .reminder-title-input').fill('Fix the login bug');
+  await q.locator('.remind-modal select').selectOption('weekdays');
+  await shot(q, 'custom dialog');
+  await q.locator('.remind-modal button', { hasText: 'Save' }).click();
+  await wait(900);
+  const r2 = (await state(q)).shot1.remind;
+  assert(r2.title === 'Fix the login bug' && r2.repeat === 'weekdays', JSON.stringify(r2));
+  // Bell list shows it with the picture.
+  await q.locator('.rem-bell .icon-btn').click();
+  const row = q.locator('.rem-panel [data-reminder="shot1"]');
+  assert(/Fix the login bug/.test(await row.innerText()) && (await row.locator('img.rem-thumb').count()) === 1, await row.innerText());
+  await q.keyboard.press('Escape');
+  // Undo brings the previous reminder back; Remove takes it off.
+  await q.locator('[data-el="shot1"]').click({ button: 'right' });
+  await q.locator('.menu button.has-sub', { hasText: 'Reminder' }).click();
+  await q.locator('.menu-sub button', { hasText: 'Remove Reminder' }).click();
+  await wait(900);
+  assert(!(await q.locator('[data-el="shot1"] .remind-badge').count()) && !(await state(q)).shot1.remind, 'not removed');
+});
+
+await check('R14', 'Due on a card: red bell and glow, a pop-up with the picture, the phone alert uses the card name; Done clears it', async () => {
+  sent.length = 0;
+  const q = await open();
+  await q.request.post(`${B}/api/ops`, { data: { ops: [el('root', 'board', { parentId: '__system', content: { title: 'Home', notify: { topic: 'amber-falcon-river-velvet-orbit-4821', appUrl: B } } })] } });
+  const at = rem('x', -20_000).el.content.at;
+  await ops(q, [
+    el('shot2', 'image', { x: 200, y: 160, w: 260, content: { src: '/icon-512.png', caption: 'Checkout crash' }, remind: { title: '', name: 'Checkout crash', at, tz: TZ, repeat: 'none' } }),
+    el('resume', 'board', { x: 600, y: 160, w: 110, content: { title: 'Resume' }, remind: { title: 'Send the resume', name: 'Resume', at, tz: TZ, repeat: 'none' } }),
+  ]);
+  await q.reload();
+  await q.locator('[data-el="shot2"] .remind-badge.due').waitFor({ timeout: 5000 });
+  const glow = await q.locator('[data-el="shot2"]').evaluate((n) => getComputedStyle(n).boxShadow);
+  assert(glow !== 'none', 'no glow');
+  const pop = q.locator('.rem-alert[data-alert="shot2"]');
+  await pop.waitFor({ timeout: 5000 });
+  assert(/Checkout crash/.test(await pop.innerText()) && (await pop.locator('.rem-alert-pic img').count()) === 1, await pop.innerText());
+  await q.locator('.rem-alert[data-alert="resume"]', { hasText: 'Send the resume' }).waitFor();
+  await shot(q, 'card due');
+  await wait(1500);
+  const a = sentFor('Checkout crash');
+  const b = sentFor('Send the resume');
+  assert(a.length === 1 && a[0].click === `${B}/#/b/rb/c/shot2` && a[0].topic === 'amber-falcon-river-velvet-orbit-4821', JSON.stringify(sent));
+  assert(b.length === 1 && b[0].click === `${B}/#/b/rb/c/resume`, JSON.stringify(b));
+  await pop.locator('button', { hasText: 'Done' }).click();
+  await wait(900);
+  assert(!(await q.locator('[data-el="shot2"] .remind-badge.due').count()) && !(await pop.count()), 'still due');
+  assert((await state(q)).shot2.remind.doneThrough, 'not saved');
+});
+
+await check('R15', 'Copies do not carry the reminder; the suggested topic is five words and a number', async () => {
+  const q = await open();
+  await ops(q, [el('n1', 'note', { x: 200, y: 160, w: 220, content: { html: '<p>Pay rent</p>' }, remind: { title: '', name: 'Pay rent', at: rem('x', 3_600_000).el.content.at, tz: TZ, repeat: 'monthly' } })]);
+  await q.reload();
+  await q.locator('[data-el="n1"] .remind-badge').waitFor();
+  await q.locator('[data-el="n1"]').click();
+  await q.keyboard.press('Control+d');
+  await wait(600);
+  const copies = Object.values(await state(q)).filter((e) => e.type === 'note');
+  assert(copies.length === 2 && copies.filter((e) => e.remind).length === 1, JSON.stringify(copies.map((e) => e.remind)));
+  await q.locator('.topbar button[title]').last().click();
+  await q.locator('.menu button, .menu a', { hasText: 'Account' }).first().click();
+  const topic = await q.locator('input[aria-label="ntfy topic"]').inputValue();
+  assert(/^([a-z]+-){5}\d{4}$/.test(topic), topic);
+  await q.locator('.account-section button', { hasText: 'New phrase' }).click();
+  const other = await q.locator('input[aria-label="ntfy topic"]').inputValue();
+  assert(other !== topic && /^([a-z]+-){5}\d{4}$/.test(other), other);
+  fact(`topics: ${topic}, ${other}`);
+});
+
+await check('R16', 'First reminder ever: the phone set-up is offered once (Not now is remembered); the bell can change it later', async () => {
+  const q = await open({ firstTime: true });
+  await ops(q, [el('n2', 'note', { x: 200, y: 160, w: 220, content: { html: '<p>Call the bank</p>' } })]);
+  await q.reload();
+  await q.locator('[data-el="n2"]').click({ button: 'right' });
+  await q.locator('.menu button.has-sub', { hasText: 'Remind Me' }).click();
+  await q.locator('.menu-sub button', { hasText: 'In 1 hour' }).click();
+  await q.locator('.phone-setup').waitFor({ timeout: 3000 });
+  const phrase = await q.locator('.phone-setup input[aria-label="ntfy topic"]').inputValue();
+  assert(/^([a-z]+-){5}\d{4}$/.test(phrase), phrase);
+  await shot(q, 'first-time set-up');
+  await q.locator('.phone-setup-foot button', { hasText: 'Not now' }).click();
+  await wait(900);
+  // Another reminder, and a reload: not asked again.
+  await q.reload();
+  await q.locator('[data-el="n2"]').click({ button: 'right' });
+  await q.locator('.menu button.has-sub', { hasText: 'Reminder' }).click();
+  await q.locator('.menu-sub button', { hasText: 'Tomorrow morning' }).click();
+  await wait(600);
+  assert(!(await q.locator('.phone-setup').count()), 'asked twice');
+  // Later: the bell → Set up → Save.
+  await q.locator('.rem-bell .icon-btn').click();
+  assert(/Phone alerts are off/.test(await q.locator('.rem-phone').innerText()), 'no footer');
+  await q.locator('.rem-phone button', { hasText: 'Set up' }).click();
+  await q.locator('.phone-setup').waitFor();
+  await q.locator('.phone-setup input[aria-label="ntfy topic"]').fill('my-own-long-phrase-for-alerts-2026');
+  await q.locator('.phone-setup .notify-row button', { hasText: /^Save$/ }).click();
+  await q.locator('.phone-setup-foot button', { hasText: 'Done' }).click();
+  await wait(900);
+  const root = (await state(q)).root;
+  assert(root.content.notify?.topic === 'my-own-long-phrase-for-alerts-2026' && root.content.notifyAsked, JSON.stringify(root.content));
+  await q.locator('.rem-bell .icon-btn').click();
+  assert(/my-own-long-phrase-for-alerts-2026/.test(await q.locator('.rem-phone').innerText()), 'footer not updated');
 });
 
 ntfy.close();

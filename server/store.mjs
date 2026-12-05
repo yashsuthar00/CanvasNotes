@@ -158,7 +158,7 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
     deleteUploads: db.prepare('DELETE FROM uploads WHERE user_id = ?'),
     uploadOwners: db.prepare('SELECT COUNT(*) AS n FROM uploads WHERE name = ?'),
     deleteLocks: db.prepare('DELETE FROM board_locks WHERE user_id = ?'),
-    reminders: db.prepare("SELECT user_id, data FROM elements WHERE json_extract(data, '$.type') = 'reminder' AND user_id != ''"),
+    reminders: db.prepare("SELECT user_id, data FROM elements WHERE (json_extract(data, '$.type') = 'reminder' OR json_extract(data, '$.remind.at') IS NOT NULL) AND user_id != ''"),
     element: db.prepare('SELECT data FROM elements WHERE user_id = ? AND id = ?'),
     reminderSent: db.prepare('SELECT 1 FROM reminder_sent WHERE user_id = ? AND el_id = ? AND key = ?'),
     markReminderSent: db.prepare('INSERT OR IGNORE INTO reminder_sent (user_id, el_id, key, sent_at) VALUES (?, ?, ?, ?)'),
