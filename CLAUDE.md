@@ -8,3 +8,10 @@ Yash's personal project. Keep its notes, decisions and parked items in this repo
   (`tools/canvasnotes.service`); after `npm run build`, `systemctl --user restart canvasnotes`.
 - Tests: `npm run test:<suite>` (see README "Checking it"). Run them from a scratch copy,
   not the live folder.
+
+## Git workflow (the repo takes outside contributions)
+- Never commit to `main`. Each piece of work goes on its own branch with a clear name
+  (`feature/…`, `fix/…`), committed as it goes; it reaches `main` through a pull request.
+- When Yash says "push": `git fetch origin`, merge `origin/main` into the branch (fix any
+  conflicts, rebuild and rerun the tests), then push the branch and open or update its PR.
+- Don't push unless Yash asks.
