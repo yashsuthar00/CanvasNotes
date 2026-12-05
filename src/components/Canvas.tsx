@@ -13,6 +13,7 @@ import {
   startEditing,
   useStore,
   selectExactly,
+  setActivePane,
 } from '../store';
 import { COLUMN_CHILD_TYPES, type El, type LineEnd, type Rect } from '../types';
 import {
@@ -31,8 +32,11 @@ import {
   canvasRect,
   MIN_ZOOM,
   MAX_ZOOM,
+  paneAt,
+  paneKey,
 } from '../viewport';
-import { addFiles, addLink, addTextNote, boardUrl, columnIndexAt, isUrl, moveToBoard } from '../actions';
+import { addFiles, addLink, addTextNote, boardUrl, columnIndexAt, isUrl, moveToBoard, transferToBoard, type TransferMode } from '../actions';
+import { modeOf, setPaneDrop, showDropMenu } from '../paneDrop';
 import { openDrawing } from '../elements/Sketch';
 import { openDocument } from '../elements/MoreBodies';
 import { ROOT_ID } from '../types';
@@ -47,19 +51,19 @@ import { t } from '../i18n';
 import { union, useRectsVersion } from '../viewport';
 
 // A dashed frame around each group that has a selected card, so it's clear what belongs together.
-function GroupOutlines({ drag }: { drag: DragState | null }) {
+function GroupOutlines({ drag, boardId, paneId }: { drag: DragState | null; boardId: string; paneId: string }) {
   useRectsVersion();
   const groups = useStore((s) => {
     const ids = new Set<string>();
     for (const id of s.selection) if (s.elements[id]?.groupId) ids.add(s.elements[id].groupId!);
     if (!ids.size) return '';
     return [...ids]
-      .map((g) => Object.values(s.elements).filter((el) => el.groupId === g && el.section === 'canvas' && !el.columnId && el.parentId === s.boardId).map((el) => el.id).join(','))
+      .map((g) => Object.values(s.elements).filter((el) => el.groupId === g && el.section === 'canvas' && !el.columnId && el.parentId === boardId).map((el) => el.id).join(','))
       .filter((list) => list.includes(','))
       .join(';');
   });
   if (!groups) return null;
-  const rects = allRects();
+  const rects = allRects(paneId);
   return (
     <>
       {groups.split(';').map((list) => {
@@ -115,9 +119,9 @@ function isTypingTarget(target: EventTarget | null) {
 
 // Top-level elements of the board, ordered by z. Returned as a joined string
 // so content edits don't re-render the whole canvas.
-function topLevelKey(s: ReturnType<typeof getState>) {
+function topLevelKey(s: ReturnType<typeof getState>, boardId: string) {
   return Object.values(s.elements)
-    .filter((el) => el.parentId === s.boardId && el.section === 'canvas' && !el.columnId && el.type !== 'line')
+    .filter((el) => el.parentId === boardId && el.section === 'canvas' && !el.columnId && el.type !== 'line')
     .sort((a, b) => a.z - b.z)
     .map((el) => el.id)
     .join(',');
@@ -138,15 +142,18 @@ function elementAt(point: { x: number; y: number }, exclude: Set<string> = new S
   return best;
 }
 
-export function Canvas() {
-  const boardId = useStore((s) => s.boardId);
-  const tool = useStore((s) => s.tool);
+export function Canvas({ paneId = 'main', boardId }: { paneId?: string; boardId: string }) {
+  const active = useStore((s) => s.activePane === paneId);
+  const split = useStore((s) => s.panes.length > 1);
+  const vpKey = paneKey(paneId, boardId);
+  const toolState = useStore((s) => s.tool);
+  const tool = active ? toolState : null;
   const hand = useStore((s) => s.hand);
   const loaded = useStore((s) => s.loaded);
   const focusRequest = useStore((s) => s.focusRequest);
-  const ids = useStore(topLevelKey);
+  const ids = useStore((s) => topLevelKey(s, boardId));
   const topLevel = useMemo(() => (ids ? ids.split(',') : []), [ids]);
-  const vp = useViewport(boardId);
+  const vp = useViewport(vpKey);
   const appearance = useStore((s) => {
     const b = s.elements[boardId] ?? (boardId === ROOT_ID ? s.elements[ROOT_ID] : undefined);
     return b?.type === 'board' ? `${b.content.background ?? ''}|${b.content.hideGrid ? 1 : 0}` : '|0';
@@ -179,16 +186,16 @@ export function Canvas() {
   };
 
   useEffect(() => {
-    registerCanvas(canvasRef.current, boardId);
-    return () => registerCanvas(null, boardId);
-  }, [boardId]);
+    registerCanvas(canvasRef.current, boardId, paneId);
+    return () => registerCanvas(null, boardId, paneId);
+  }, [boardId, paneId]);
 
   // ------------------------------------------------------------ measuring
 
   const measure = useCallback(() => {
     const world = worldRef.current;
     if (!world) return;
-    const zoom = getViewport(getState().boardId).zoom;
+    const zoom = getViewport(vpKey).zoom;
     const origin = world.getBoundingClientRect();
     const next = new Map<string, Rect>();
     world.querySelectorAll<HTMLElement>('[data-el]').forEach((node) => {
@@ -200,8 +207,8 @@ export function Canvas() {
         h: r.height / zoom,
       });
     });
-    replaceRects(next);
-  }, []);
+    replaceRects(next, paneId);
+  }, [vpKey, paneId]);
 
   const observer = useMemo(() => {
     let frame = 0;
@@ -219,16 +226,16 @@ export function Canvas() {
   // ------------------------------------------------------------ focus requests (search, etc.)
 
   useEffect(() => {
-    if (!focusRequest || !loaded) return;
+    if (!focusRequest || !loaded || !active) return;
     const raf = requestAnimationFrame(() => {
       const el = getState().elements[focusRequest.id];
       const targetId = el?.columnId ?? focusRequest.id;
       const r = getRect(focusRequest.id) ?? getRect(targetId);
-      if (r) centerOn(boardId, r, Math.max(getViewport(boardId).zoom, 0.8));
+      if (r) centerOn(vpKey, r, Math.max(getViewport(vpKey).zoom, 0.8));
       setState({ selection: [focusRequest.id], focusRequest: null });
     });
     return () => cancelAnimationFrame(raf);
-  }, [focusRequest, boardId, loaded, ids]);
+  }, [focusRequest, boardId, loaded, ids, active, vpKey]);
 
   // ------------------------------------------------------------ wheel & keys
 
@@ -238,7 +245,8 @@ export function Canvas() {
     const onWheel = (e: WheelEvent) => {
       if ((e.target as HTMLElement).closest('.scrollable')) return;
       e.preventDefault();
-      const bid = getState().boardId;
+      setActivePane(paneId);
+      const bid = vpKey;
       if (e.ctrlKey || e.metaKey) {
         zoomAt(bid, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025)), e.clientX, e.clientY);
       } else {
@@ -251,7 +259,7 @@ export function Canvas() {
     };
     node.addEventListener('wheel', onWheel, { passive: false });
     return () => node.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [vpKey, paneId]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -282,7 +290,7 @@ export function Canvas() {
   };
 
   const startPan = (e: RPointerEvent) => {
-    const v = getViewport(boardId);
+    const v = getViewport(vpKey);
     gesture.current = { kind: 'pan', startX: e.clientX, startY: e.clientY, vx: v.x, vy: v.y };
     setPanning(true);
     capture(e);
@@ -373,7 +381,7 @@ export function Canvas() {
 
   // One finger on empty board pans; holding still first starts a selection box.
   const startTouchBackground = (e: RPointerEvent) => {
-    const v = getViewport(boardId);
+    const v = getViewport(vpKey);
     gesture.current = { kind: 'pan', startX: e.clientX, startY: e.clientY, vx: v.x, vy: v.y, touchTap: { t0: Date.now(), moved: false } };
     capture(e);
     const start = screenToWorld(e.clientX, e.clientY);
@@ -392,7 +400,7 @@ export function Canvas() {
 
   // One finger on a card: a quick swipe pans, a hold arms dragging, a longer still hold opens the menu.
   const startTouchItem = (e: RPointerEvent, id: string, wasSelected: boolean) => {
-    const v = getViewport(boardId);
+    const v = getViewport(vpKey);
     gesture.current = { kind: 'touch-item', id, startX: e.clientX, startY: e.clientY, vx: v.x, vy: v.y, t0: Date.now(), armed: false, wasSelected };
     capture(e);
     clearTimers();
@@ -420,6 +428,7 @@ export function Canvas() {
   };
 
   const onPointerDownCapture = (e: RPointerEvent) => {
+    setActivePane(paneId);
     lastPointerType.current = e.pointerType;
     if (e.pointerType !== 'touch') return;
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -436,7 +445,7 @@ export function Canvas() {
       kind: 'pinch',
       d0: Math.hypot(a.x - b.x, a.y - b.y) || 1,
       mid0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-      vp0: { ...getViewport(boardId) },
+      vp0: { ...getViewport(vpKey) },
     };
     capture(e);
   };
@@ -511,7 +520,7 @@ export function Canvas() {
         const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         const wx = (g.mid0.x - left - g.vp0.x) / g.vp0.zoom;
         const wy = (g.mid0.y - top - g.vp0.y) / g.vp0.zoom;
-        setViewport(boardId, { zoom, x: mid.x - left - wx * zoom, y: mid.y - top - wy * zoom });
+        setViewport(vpKey, { zoom, x: mid.x - left - wx * zoom, y: mid.y - top - wy * zoom });
         break;
       }
       case 'touch-item': {
@@ -522,7 +531,7 @@ export function Canvas() {
         if (!g.armed) {
           // Moved before the hold: treat it as panning the board.
           gesture.current = { kind: 'pan', startX: g.startX, startY: g.startY, vx: g.vx, vy: g.vy };
-          setViewport(boardId, { ...getViewport(boardId), x: g.vx + e.clientX - g.startX, y: g.vy + e.clientY - g.startY });
+          setViewport(vpKey, { ...getViewport(vpKey), x: g.vx + e.clientX - g.startX, y: g.vy + e.clientY - g.startY });
           return;
         }
         // Held, then moved: drag the card (and the rest of the selection).
@@ -545,8 +554,8 @@ export function Canvas() {
           g.touchTap.moved = true;
           clearTimers();
         }
-        const v = getViewport(boardId);
-        setViewport(boardId, { ...v, x: g.vx + e.clientX - g.startX, y: g.vy + e.clientY - g.startY });
+        const v = getViewport(vpKey);
+        setViewport(vpKey, { ...v, x: g.vx + e.clientX - g.startX, y: g.vy + e.clientY - g.startY });
         break;
       }
       case 'marquee': {
@@ -584,12 +593,33 @@ export function Canvas() {
         const crumb = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-crumb]');
         document.querySelectorAll('.crumb.drop-target').forEach((n) => n !== crumb && n.classList.remove('drop-target'));
         crumb?.classList.add('drop-target');
-        const target: DropTarget | null = crumb ? { kind: 'board', id: crumb.dataset.crumb! } : computeDropTarget(p, g.ids);
-        setDrag({ ids: g.ids, dx, dy, startRects, target });
+        let target: DropTarget | null = crumb ? { kind: 'board', id: crumb.dataset.crumb! } : null;
+        // Over another split pane: the cards go to that pane's board.
+        const over = crumb ? null : paneAt(e.clientX, e.clientY);
+        const overBoard = over && over !== paneId ? getState().panes.find((pn) => pn.id === over)?.boardId : null;
+        if (over && overBoard) {
+          const w = screenToWorld(e.clientX, e.clientY, paneKey(over, overBoard));
+          // A board card under the pointer in that pane takes the cards inside it.
+          const { elements } = getState();
+          let into: El | null = null;
+          for (const [id, r] of allRects(over)) {
+            const b = elements[id];
+            if (b?.type === 'board' && !g.ids.includes(id) && contains(r, w) && (!into || b.z > into.z)) into = b;
+          }
+          markInto(into ? `.pane[data-pane="${over}"] [data-el="${into.id}"]` : null);
+          target = into
+            ? { kind: 'pane', id: over, boardId: into.id, x: w.x, y: w.y, clientX: e.clientX, clientY: e.clientY, into: true }
+            : { kind: 'pane', id: over, boardId: overBoard, x: w.x, y: w.y, clientX: e.clientX, clientY: e.clientY };
+        } else {
+          markInto(null);
+          if (!crumb) target = computeDropTarget(p, g.ids);
+        }
+        setPaneDrop(target?.kind === 'pane' ? { pane: target.id, x: e.clientX, y: e.clientY, n: g.ids.length, mode: modeOf(e) } : null);
+        setDrag({ ids: g.ids, dx, dy, startRects, target, startWorld: g.startWorld });
         break;
       }
       case 'resize': {
-        const zoom = getViewport(boardId).zoom;
+        const zoom = getViewport(vpKey).zoom;
         const el = getState().elements[g.id];
         if (!el) return;
         const min = el.type === 'swatch' ? 80 : 140;
@@ -612,10 +642,33 @@ export function Canvas() {
     }
   };
 
-  const finishItemDrag = (d: DragState) => {
+  const finishItemDrag = (d: DragState, e: RPointerEvent) => {
     const state = getState();
     const { elements } = state;
     const target = d.target;
+    if (target?.kind === 'pane') {
+      const start = d.startWorld ?? { x: 0, y: 0 };
+      let dx = target.x - start.x;
+      let dy = target.y - start.y;
+      if (target.into) {
+        // Inside a board card: placed to the right of what's already there, like moving to a board.
+        const box = union([...d.startRects.values()]);
+        const existing = Object.values(elements).filter((x) => x.parentId === target.boardId && x.section === 'canvas' && !x.columnId);
+        dx = (existing.length ? Math.max(...existing.map((x) => x.x + x.w)) + 60 : 80) - box.x;
+        dy = 80 - box.y;
+      }
+      const go = (mode: TransferMode) => {
+        const landed = transferToBoard(d.ids, target.boardId, dx, dy, mode, d.startRects);
+        if (!landed.length) return;
+        setActivePane(target.id);
+        if (!target.into) setState({ selection: landed });
+      };
+      const mode = modeOf(e);
+      // No key held: ask, like a file manager does.
+      if (mode) go(mode);
+      else showDropMenu({ x: target.clientX, y: target.clientY, onPick: go });
+      return;
+    }
     if (target?.kind === 'board') {
       moveToBoard(d.ids, target.id);
       return;
@@ -685,7 +738,7 @@ export function Canvas() {
         break;
       case 'item': {
         if (g.moved && drag) {
-          finishItemDrag(drag);
+          finishItemDrag(drag, e);
         } else if (!g.moved) {
           const el = getState().elements[g.id];
           if (g.shift && g.wasSelected) setState({ selection: getState().selection.filter((id) => id !== g.id) });
@@ -695,6 +748,8 @@ export function Canvas() {
           } else if (!g.shift && !g.exact) setState({ selection: [g.id] });
         }
         setDrag(null);
+        setPaneDrop(null);
+        markInto(null);
         document.querySelectorAll('.crumb.drop-target').forEach((n) => n.classList.remove('drop-target'));
         break;
       }
@@ -764,6 +819,7 @@ export function Canvas() {
   // ------------------------------------------------------------ external drops
 
   const onDragOver = (e: React.DragEvent) => {
+    setActivePane(paneId);
     if ([...e.dataTransfer.types].some((t) => t === 'Files' || t === 'text/uri-list' || t === 'text/plain')) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
@@ -772,6 +828,7 @@ export function Canvas() {
 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    setActivePane(paneId);
     if (getState().readOnly || getState().hand) return;
     const p = screenToWorld(e.clientX, e.clientY);
     const column = computeDropTarget(p, ['__external__']);
@@ -787,7 +844,7 @@ export function Canvas() {
 
   // ------------------------------------------------------------ render
 
-  const api: CanvasApi = { drag, armedId, onItemPointerDown, onItemDoubleClick, onItemContextMenu, observe: (n) => n && observer.observe(n) };
+  const api: CanvasApi = { active, drag, armedId, onItemPointerDown, onItemDoubleClick, onItemContextMenu, observe: (n) => n && observer.observe(n) };
   const grid = 24 * vp.zoom;
   const ghosts = drag ? drag.ids.filter((id) => getState().elements[id]?.columnId) : [];
 
@@ -827,12 +884,12 @@ export function Canvas() {
               </div>
             );
           })}
-          <GroupOutlines drag={drag} />
+          <GroupOutlines drag={drag} boardId={boardId} paneId={paneId} />
           {marquee && <div className="marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
         </div>
         {loaded && topLevel.length === 0 && !locked && <EmptyBoardHint />}
-        {topLevel.length > 0 && !locked && <AreaPointers boardId={boardId} ids={topLevel} />}
-        {!locked && <ModeSwitch hand={hand} />}
+        {active && topLevel.length > 0 && !locked && <AreaPointers boardId={boardId} ids={topLevel} />}
+        {!locked && (!split || active) && <ModeSwitch hand={hand} />}
         {locked && (
           <div className="lock-screen" onPointerDown={(e) => e.stopPropagation()}>
             <div className="lock-icon">🔒</div>
@@ -845,9 +902,16 @@ export function Canvas() {
         )}
       </div>
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
-      {!menu && <SelectionBar onMenu={setMenu} />}
+      {!menu && active && <SelectionBar onMenu={setMenu} />}
     </CanvasContext.Provider>
   );
+}
+
+// The board card in another pane that dragged cards would go into.
+function markInto(selector: string | null) {
+  const next = selector ? document.querySelector(selector) : null;
+  document.querySelectorAll('.pane-into').forEach((n) => n !== next && n.classList.remove('pane-into'));
+  next?.classList.add('pane-into');
 }
 
 // Whether a custom board colour needs light text on top of it.

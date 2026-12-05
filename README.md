@@ -185,6 +185,20 @@ Right-click anything for its menu. `?` lists every shortcut.
   due while it was off arrive as "Missed" when it starts again. Anyone who knows the
   topic can read them, so keep the random one. `CANVASNOTES_NTFY_URL` points it at
   your own ntfy server.
+- **Split view** (the split icon in the top bar, or **Ctrl \\**): adds a pane beside
+  the others showing Home, the full board; double-click any board card to open it
+  there (or click the pane's title for a searchable list of every board). Open as
+  many panes as you like, even the same board twice; each keeps its own pan and zoom. The outlined
+  pane is the active one (the toolbar, keys and menus act on it); click a pane, or
+  **Alt 1–9**, to switch. The fill button in a pane's header (or a double-click on
+  the header, or **Ctrl Alt Enter**) shows only that pane; the same again brings the
+  others back. The pane's title opens another board there; ✕ (or **Ctrl Alt W**)
+  closes it. Drag cards from one pane to another: **Shift** moves them, **Ctrl**
+  copies, **Ctrl Shift** links (synced copies; a board becomes a shortcut), and with
+  no key held a menu asks (*Move here*, *Copy here*, *Link here*, *Cancel*). They
+  land where you drop them, or inside a board card you drop them on. A board moved to
+  the Trash while open in a pane sends that pane Home. Files and links dragged in from outside go to the pane
+  they're dropped on. The layout comes back after a reload; on a phone panes stack.
 - **Unsorted** (`U`) is a holding area for each board.
 - **Templates**: right-click a board → *Convert to Template*.
 - **Labels**: right-click → *Labels…*, then filter search by label.
@@ -244,7 +258,15 @@ ringing, Done, snooze, phone alerts sent once, "Missed" after a restart, Google
 Calendar and .ics, the bell and pop-ups, system notification buttons, phones and
 published boards, reminders on any card, the first-time phone set-up (16 checks, about 50 seconds).
 
-These nine start their own servers (ports 5192–5219), so nothing needs to be
+`npm run test:split` checks split view: the Split button opening Home as a board,
+the board list, the
+same board twice with separate zoom, filling the window with one pane and back,
+Shift-drag moving, Ctrl-drag copying and the Move / Copy / Link menu between
+panes, files dropped from outside, the layout after a reload, and stacked panes
+on a phone, dropping into a board card, a trashed board's pane going Home
+(11 checks, about 15 seconds).
+
+These ten start their own servers (ports 5192–5220), so nothing needs to be
 running. With `EVIDENCE_DIR=<folder>` they also keep screenshots and a JSON
 report there.
 

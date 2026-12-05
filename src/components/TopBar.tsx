@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { boardPath, getState, navigate, patchElement, redo, setState, setTheme, toast, undo, useStore, load } from '../store';
+import { addPane, boardPath, getState, navigate, patchElement, redo, setState, setTheme, toast, undo, useStore, load } from '../store';
 import { allRects, fitRects, getViewport, setViewport, useViewport, zoomAt } from '../viewport';
 import { ROOT_ID, type El } from '../types';
 import * as api from '../api';
@@ -19,6 +19,9 @@ export function TopBar() {
   const canRedo = useStore((s) => s.canRedo);
   const theme = useStore((s) => s.theme);
   const readOnly = useStore((s) => s.readOnly);
+  // Zoom shown is the active pane's (split view).
+  useStore((s) => s.activePane);
+  const panes = useStore((s) => s.panes.length);
   const vp = useViewport(boardId);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -91,6 +94,20 @@ export function TopBar() {
             ⤢
           </button>
         </div>
+        {!readOnly && (
+          <button
+            className={`icon-btn split-btn ${panes > 1 ? 'on' : ''}`}
+            onClick={() => addPane()}
+            title={t('Split: open another board side by side (Ctrl \\)')}
+            aria-label={t('Split: open another board side by side (Ctrl \\)')}
+          >
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
+              <rect x="3.5" y="5" width="17" height="14" rx="2" />
+              <path d="M12 5v14" />
+            </svg>
+            {panes > 1 && <span className="split-count">{panes}</span>}
+          </button>
+        )}
         {!readOnly && <ReminderBell />}
         <button className="icon-btn quick-btn" onClick={() => setState({ panel: getState().panel === 'quick' ? null : 'quick' })} title={t('Quick notes (from any device)')}>
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

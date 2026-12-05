@@ -22,8 +22,11 @@ import {
   subscribeState,
   loadPublic,
   toast,
+  addPane,
+  closePane,
+  focusPaneAt,
+  toggleMaximize,
 } from './store';
-import { Canvas } from './components/Canvas';
 import { Toolbar } from './components/Toolbar';
 import { TopBar } from './components/TopBar';
 import { ReminderAlerts } from './components/Reminders';
@@ -56,7 +59,8 @@ import { RecordingBar } from './elements/Voice';
 import { cancelRecording, recordingId, togglePauseRecording, togglePlay } from './voice';
 import { bufferPendingKey } from './elements/RichText';
 import { jumpToArea } from './areas';
-import { allRects, fitRects, getViewport, setViewport, startKeyPan, stopKeyPan, zoomAt } from './viewport';
+import { allRects, canvasRect, fitRects, getViewport, setViewport, startKeyPan, stopKeyPan, zoomAt } from './viewport';
+import { SplitView } from './components/SplitView';
 import type { El } from './types';
 import { t } from './i18n';
 
@@ -72,7 +76,7 @@ window.addEventListener('pointermove', (e) => {
 });
 
 function pastePlacement() {
-  const canvas = document.querySelector('.canvas')?.getBoundingClientRect();
+  const canvas = canvasRect();
   if (lastPointer && canvas && lastPointer.x > canvas.left && lastPointer.y > canvas.top && lastPointer.x < canvas.right && lastPointer.y < canvas.bottom) {
     const vp = getViewport(getState().boardId);
     const x = (lastPointer.x - canvas.left - vp.x) / vp.zoom;
@@ -108,6 +112,27 @@ function onKeyDown(e: KeyboardEvent) {
   const key = e.key.toLowerCase();
 
   if (state.modal) return; // modals handle their own keys
+  // Split view: Ctrl \ adds a pane, Ctrl Alt Enter fills the window with one (and back), Alt 1–9 picks one, Ctrl Alt W closes it.
+  if (!state.readOnly && mod && !e.altKey && !e.shiftKey && (e.key === '\\' || e.code === 'Backslash')) {
+    e.preventDefault();
+    addPane();
+    return;
+  }
+  if (mod && e.altKey && e.key === 'Enter') {
+    e.preventDefault();
+    toggleMaximize();
+    return;
+  }
+  if (e.altKey && !mod && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && state.panes.length > 1) {
+    e.preventDefault();
+    focusPaneAt(Number(e.code.slice(5)) - 1);
+    return;
+  }
+  if (mod && e.altKey && key === 'w' && state.panes.length > 1) {
+    e.preventDefault();
+    closePane(state.activePane);
+    return;
+  }
   const pan = e.key.startsWith('Arrow') && !mod && !e.altKey;
   const areaKey = e.key.toLowerCase() === 'n' && !mod && !e.altKey;
   // Move mode changes nothing: only looking around (and leaving it) gets through.
@@ -380,7 +405,7 @@ export function App() {
       {readOnly && <div className="readonly-banner">{t('Read-only board · made with Canvas Notes')}</div>}
       <div className="main">
         {!presenting && !readOnly && <Toolbar />}
-        {loaded ? <Canvas key={`${boardId}:${localeVersion}`} /> : <div className="splash">{t('Loading…')}</div>}
+        {loaded ? <SplitView localeVersion={localeVersion} /> : <div className="splash">{t('Loading…')}</div>}
         {panel === 'trash' && <TrashPanel />}
         {panel === 'inbox' && <InboxPanel />}
         {panel === 'quick' && <InboxPanel scope="quick" />}

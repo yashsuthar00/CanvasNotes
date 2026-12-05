@@ -48,6 +48,16 @@ export interface State {
   // Viewing a published board: nothing can be changed or saved.
   readOnly: boolean;
   publicRoot: string | null;
+  // Split view: every pane shows a board (or the board picker while boardId is null).
+  // boardId above is always the active pane's board, so every action works on it.
+  panes: Pane[];
+  activePane: string;
+  maxPane: string | null;
+}
+
+export interface Pane {
+  id: string;
+  boardId: string | null;
 }
 
 type Patch = Partial<Omit<El, 'content'>> & { content?: Partial<El['content']> };
@@ -109,6 +119,9 @@ let state: State = {
   storage: null,
   readOnly: false,
   publicRoot: null,
+  panes: [{ id: 'main', boardId: boardFromHash() }],
+  activePane: 'main',
+  maxPane: null,
 };
 
 const listeners = new Set<() => void>();
@@ -120,7 +133,15 @@ export function getState(): State {
 export function setState(partial: Partial<State>) {
   // Selecting one card of a group selects the whole group.
   if (partial.selection) partial = { ...partial, selection: withGroups(partial.selection, partial.elements ?? state.elements) };
+  // Opening a board opens it in the active pane.
+  if (partial.boardId && !partial.panes) {
+    const active = partial.activePane ?? state.activePane;
+    if (state.panes.find((p) => p.id === active)?.boardId !== partial.boardId)
+      partial = { ...partial, panes: state.panes.map((p) => (p.id === active ? { ...p, boardId: partial.boardId! } : p)) };
+  }
+  const panesChanged = (partial.panes && partial.panes !== state.panes) || (partial.activePane && partial.activePane !== state.activePane) || ('maxPane' in partial && partial.maxPane !== state.maxPane);
   state = { ...state, ...partial };
+  if (panesChanged) savePanes();
   listeners.forEach((l) => l());
 }
 
@@ -214,6 +235,7 @@ export async function load() {
     const map: Record<string, El> = {};
     for (const el of elements) map[el.id] = el;
     setState({ elements: map, loaded: true, loadError: null, authEnabled: auth, user, storage });
+    restorePanes();
     if (state.boardId !== ROOT_ID && !map[state.boardId]) navigate(ROOT_ID);
   } catch (err) {
     setState({ loadError: err instanceof Error ? err.message : String(err) });
@@ -545,6 +567,99 @@ export function navigate(boardId: string) {
   const hash = boardId === ROOT_ID ? '#/' : `#/b/${boardId}`;
   if (location.hash !== hash) location.hash = hash;
   setState({ boardId, selection: [], editingId: null, tool: null });
+}
+
+// ---------------------------------------------------------------- split view
+
+const PANES_KEY = 'cn:panes';
+let panesRestored = false;
+
+function savePanes() {
+  if (!panesRestored || state.readOnly) return;
+  try {
+    localStorage.setItem(api.userKey(PANES_KEY), JSON.stringify({ panes: state.panes, activePane: state.activePane, maxPane: state.maxPane }));
+  } catch {}
+}
+
+// The split layout comes back after a reload; the address bar still decides the active pane's board.
+function restorePanes() {
+  panesRestored = true;
+  let saved: { panes?: Pane[]; activePane?: string; maxPane?: string | null } = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(api.userKey(PANES_KEY)) || '{}');
+  } catch {}
+  const valid = (b: string | null) => (b === null || b === ROOT_ID || (state.elements[b]?.type === 'board' && state.elements[b].section === 'canvas') ? b : null);
+  const panes = (Array.isArray(saved.panes) ? saved.panes : [])
+    .filter((p) => p && typeof p.id === 'string' && /^[\w-]+$/.test(p.id))
+    .map((p) => ({ id: p.id, boardId: valid(typeof p.boardId === 'string' ? p.boardId : null) }));
+  if (panes.length < 2) return savePanes();
+  const activePane = panes.some((p) => p.id === saved.activePane && p.boardId) ? saved.activePane! : panes.find((p) => p.boardId)?.id;
+  if (!activePane) return savePanes();
+  const fromHash = location.hash.startsWith('#/b/') ? boardFromHash() : null;
+  const next = panes.map((p) => (p.id === activePane && fromHash ? { ...p, boardId: fromHash } : p));
+  const boardId = next.find((p) => p.id === activePane)!.boardId!;
+  setState({ panes: next, activePane, maxPane: panes.some((p) => p.id === saved.maxPane) ? saved.maxPane! : null, boardId });
+  syncHash();
+}
+
+function syncHash() {
+  const hash = state.boardId === ROOT_ID ? '#/' : `#/b/${state.boardId}`;
+  if (location.hash !== hash && !state.readOnly) history.replaceState(null, '', hash);
+}
+
+// Makes a pane the one the toolbar, keys and menus act on. Selection stays, so cards
+// picked in one pane can still be deleted or moved after clicking another.
+export function setActivePane(id: string) {
+  const pane = state.panes.find((p) => p.id === id);
+  if (!pane?.boardId || (id === state.activePane && pane.boardId === state.boardId)) return;
+  setState({ activePane: id, boardId: pane.boardId, editingId: null, tool: null, captionEditId: null });
+  syncHash();
+}
+
+// A new pane opens on Home: the full board, where any board card can be opened.
+export function addPane() {
+  const id = uid();
+  setState({ panes: [...state.panes, { id, boardId: state.publicRoot ?? ROOT_ID }], maxPane: null });
+  setActivePane(id);
+  return id;
+}
+
+// Shows another board in a pane without making it active (or with, if it already is).
+export function setPaneBoard(id: string, boardId: string) {
+  if (id === state.activePane) {
+    setState({ boardId, selection: [], editingId: null, tool: null });
+    syncHash();
+  } else setState({ panes: state.panes.map((p) => (p.id === id ? { ...p, boardId } : p)) });
+}
+
+export function openInPane(id: string, boardId: string) {
+  setState({ panes: state.panes.map((p) => (p.id === id ? { ...p, boardId } : p)) });
+  setActivePane(id);
+}
+
+export function closePane(id: string) {
+  if (state.panes.length < 2) return;
+  const panes = state.panes.filter((p) => p.id !== id);
+  const maxPane = state.maxPane === id ? null : state.maxPane;
+  if (id !== state.activePane) return setState({ panes, maxPane });
+  const next = panes.find((p) => p.boardId);
+  if (!next) return setState({ panes: [{ ...panes[0], boardId: state.boardId }, ...panes.slice(1)], activePane: panes[0].id, maxPane });
+  setState({ panes, activePane: next.id, boardId: next.boardId!, maxPane, editingId: null, tool: null });
+  syncHash();
+}
+
+// One pane fills the window; the same call brings the others back.
+export function toggleMaximize(id = state.activePane) {
+  if (state.panes.length < 2) return;
+  setState({ maxPane: state.maxPane ? null : id });
+  if (state.maxPane) setActivePane(id);
+}
+
+export function focusPaneAt(index: number) {
+  const pane = state.panes[index];
+  if (!pane) return;
+  if (state.maxPane && state.maxPane !== pane.id) setState({ maxPane: pane.id });
+  setActivePane(pane.id);
 }
 
 window.addEventListener('hashchange', () => {

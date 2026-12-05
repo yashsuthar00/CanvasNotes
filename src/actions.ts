@@ -50,7 +50,7 @@ export function addPlaced(els: El[], at: Placement) {
   const coalesce = `place:${els[0].id}`;
   flushSync(() => addElements(els, { coalesce }));
   const rects = free.flatMap((el) => {
-    const node = document.querySelector<HTMLElement>(`[data-el="${el.id}"]`);
+    const node = document.querySelector<HTMLElement>(`.pane-active [data-el="${el.id}"]`) ?? document.querySelector<HTMLElement>(`[data-el="${el.id}"]`);
     return node ? [{ x: el.x, y: el.y, w: node.offsetWidth, h: node.offsetHeight }] : [];
   });
   if (!rects.length) return;
@@ -403,6 +403,94 @@ export function moveToBoard(ids: string[], targetBoardId: string) {
   setState({ selection: [] });
   const title = targetBoardId === 'root' ? 'Home' : (elements[targetBoardId] as Extract<El, { type: 'board' }>).content.title || 'board';
   toast(t(moving.length === 1 ? 'Moved 1 item to {title}' : 'Moved {n} items to {title}', { n: moving.length, title }));
+}
+
+export type TransferMode = 'move' | 'copy' | 'link';
+
+// Cards dragged from one split pane into another: moved, copied, or linked
+// (a synced copy that stays in step; a board becomes a shortcut to it). They
+// land where they were dropped, keeping the spot the pointer held them by.
+// `rects` are the cards' world rects where the drag started (column children
+// have no position of their own).
+export function transferToBoard(ids: string[], targetBoardId: string, dx: number, dy: number, mode: TransferMode, rects: Map<string, Rect>) {
+  const { elements } = getState();
+  let roots = ids.filter((id) => elements[id] && id !== targetBoardId && !(elements[id].columnId && ids.includes(elements[id].columnId!)));
+  if (roots.length === 0) return [];
+  if (mode === 'move') {
+    for (const id of roots) {
+      const el = elements[id];
+      if (el.type === 'board' && dependents(el.id).includes(targetBoardId)) {
+        toast(t("Can't move a board inside itself"));
+        return [];
+      }
+    }
+  }
+  // Lines joining two of the cards come along.
+  const rootSet = new Set(roots);
+  for (const el of Object.values(elements)) {
+    if (el.type !== 'line' || rootSet.has(el.id) || el.section !== 'canvas') continue;
+    const { from, to } = el.content;
+    if (from.id && to.id && rootSet.has(from.id) && rootSet.has(to.id)) rootSet.add(el.id);
+  }
+  roots = [...rootSet];
+  const placed = (el: El) => {
+    const r = rects.get(el.id);
+    return el.columnId && r ? { x: r.x, y: r.y, w: Math.round(r.w) } : { x: el.x, y: el.y, w: el.w };
+  };
+  const shiftLine = (el: El) => {
+    if (el.type !== 'line') return el;
+    const c = el.content;
+    const end = (e: typeof c.from) => ({ ...e, x: e.x + dx, y: e.y + dy });
+    return { ...el, content: { ...c, from: end(c.from), to: end(c.to) } } as El;
+  };
+  let z = maxZ(targetBoardId);
+  const now = Date.now();
+  const changes: Record<string, El> = {};
+  let landed: string[] = [];
+  if (mode === 'move') {
+    const sorted = [...roots].sort((a, b) => elements[a].z - elements[b].z);
+    for (const id of sorted) {
+      const el = elements[id];
+      const p = placed(el);
+      changes[id] = shiftLine({ ...el, parentId: targetBoardId, columnId: null, x: Math.round(p.x + dx), y: Math.round(p.y + dy), w: p.w, z: ++z, updatedAt: now } as El);
+    }
+    landed = sorted;
+  } else {
+    const copyRoots = new Set<string>();
+    for (const id of roots) {
+      const el = elements[id];
+      if (mode === 'link' && el.type === 'board') {
+        const p = placed(el);
+        const alias = makeElement('alias', { parentId: targetBoardId, x: Math.round(p.x + dx), y: Math.round(p.y + dy), z: ++z, content: { boardId: el.id } });
+        changes[alias.id] = alias;
+        landed.push(alias.id);
+      } else if (mode === 'link' && el.type !== 'column' && el.type !== 'line') {
+        const p = placed(el);
+        const syncId = el.syncId || uid();
+        const copy = { ...structuredClone(el), id: uid(), parentId: targetBoardId, syncId, columnId: null, groupId: null, x: Math.round(p.x + dx), y: Math.round(p.y + dy), w: p.w, z: ++z, remind: null, createdAt: now, updatedAt: now } as El;
+        changes[copy.id] = copy;
+        if (!el.syncId) changes[el.id] = { ...el, syncId } as El;
+        landed.push(copy.id);
+      } else copyRoots.add(id);
+    }
+    if (copyRoots.size) {
+      const source = withDependents([...copyRoots]).map((el) => {
+        if (!copyRoots.has(el.id) || !el.columnId) return el;
+        const p = placed(el);
+        return { ...el, columnId: null, x: p.x, y: p.y, w: p.w } as El;
+      });
+      const copies = cloneTree(source, copyRoots, targetBoardId, dx, dy);
+      for (const c of copies) changes[c.id] = c;
+      landed.push(...copies.filter((c) => c.parentId === targetBoardId && !c.columnId).map((c) => c.id));
+    }
+  }
+  commit(changes);
+  const board = targetBoardId === 'root' ? null : elements[targetBoardId];
+  const title = board?.type === 'board' ? board.content.title || t('Untitled board') : t('Home');
+  const n = roots.filter((id) => elements[id].type !== 'line').length || roots.length;
+  const msg = { move: n === 1 ? 'Moved 1 item to {title}' : 'Moved {n} items to {title}', copy: n === 1 ? 'Copied 1 item to {title}' : 'Copied {n} items to {title}', link: n === 1 ? 'Linked 1 item in {title}' : 'Linked {n} items in {title}' }[mode];
+  toast(t(msg, { n, title }));
+  return landed;
 }
 
 // ---------------------------------------------------------------- text helpers
