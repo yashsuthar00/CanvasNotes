@@ -19,3 +19,4 @@ export function parseAt(at: string): { y: number; m: number; d: number; h: numbe
 export function latestOccurrence(r: Recurring, now: number): number | null;
 export function nextOccurrence(r: Recurring, after: number): number | null;
 export function reminderState(r: Recurring, now: number): ReminderState;
+export function reminderOf<T extends Recurring>(el: { type: string; section?: string; content?: unknown; remind?: T | null } | null | undefined): (Recurring & { title?: string; note?: string }) | null;

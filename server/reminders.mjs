@@ -2,7 +2,7 @@
 // server of your own). Every half minute it looks for reminders that are due
 // and sends each alert once. Reminders that came due while the server was off
 // are sent when it starts again, marked "Missed".
-import { reminderState } from '../shared/recur.mjs';
+import { reminderOf, reminderState } from '../shared/recur.mjs';
 
 const MISSED_MS = 3 * 60_000;
 // Older than this when first noticed: too stale to send at all.
@@ -27,8 +27,10 @@ export function createReminders({ store, ntfyUrl = 'https://ntfy.sh', tickMs = 3
     running = true;
     try {
       for (const { userId, el } of store.reminders()) {
-        if (el.section !== 'canvas' || !el.content?.title) continue;
-        const s = reminderState(el.content, now);
+        const r = reminderOf(el);
+        const title = r && (el.type === 'reminder' ? r.title : r.title || r.name || 'Reminder');
+        if (!r || !title) continue;
+        const s = reminderState(r, now);
         if (s.kind !== 'due' || store.reminderSent(userId, el.id, s.key)) continue;
         const notify = store.element(userId, 'root')?.content?.notify;
         if (!validTopic(notify?.topic)) continue;
@@ -41,8 +43,8 @@ export function createReminders({ store, ntfyUrl = 'https://ntfy.sh', tickMs = 3
         const missed = now - s.at > MISSED_MS;
         try {
           await send(notify.topic, {
-            title: `${missed ? 'Missed: ' : ''}${el.content.title}`.slice(0, 250),
-            message: (el.content.note || (board?.content?.title ? `On ${board.content.title}` : 'Canvas Notes reminder')).slice(0, 2000),
+            title: `${missed ? 'Missed: ' : ''}${title}`.slice(0, 250),
+            message: (r.note || (board?.content?.title ? `On ${board.content.title}` : 'Canvas Notes reminder')).slice(0, 2000),
             tags: ['alarm_clock'],
             priority: missed ? 3 : 4,
             ...(app ? { click: `${app}/#/b/${el.parentId}/c/${el.id}` } : {}),

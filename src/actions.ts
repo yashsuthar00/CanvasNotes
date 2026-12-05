@@ -291,6 +291,8 @@ function cloneTree(source: El[], roots: Set<string>, boardId: string, dx: number
       y: isRoot && !el.columnId ? el.y + dy : el.y,
       z: isRoot ? ++z : el.z,
       groupId: groupOf(el.groupId),
+      // Copies don't ring a second time.
+      remind: null,
       createdAt: now,
       updatedAt: now,
     } as El;

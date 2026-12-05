@@ -3955,3 +3955,119 @@ body {
     width: auto;
   }
 }
+
+/* A reminder attached to a card: a bell with the time on its corner. */
+.remind-badge {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--card-shadow);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.remind-badge:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.remind-badge.snoozed {
+  color: var(--accent);
+}
+.remind-badge.due {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.remind-badge.done {
+  opacity: 0.6;
+}
+.item:has(> .remind-badge.due) {
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--danger);
+  animation: reminder-ring 1.6s ease-in-out 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .item:has(> .remind-badge.due) {
+    animation: none;
+  }
+}
+@media (pointer: coarse) {
+  .remind-badge {
+    height: 30px;
+    padding: 0 11px;
+    top: -14px;
+  }
+}
+.rem-row-main {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.rem-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.rem-thumb {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.rem-thumb.kind {
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  color: var(--text-2);
+  text-align: center;
+  overflow: hidden;
+  padding: 2px;
+}
+.rem-alert-pic {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  margin: -2px 0 10px;
+  background: none;
+  cursor: pointer;
+}
+.rem-alert-pic img {
+  display: block;
+  width: 100%;
+  max-height: 150px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.remind-modal {
+  padding: 4px 16px 16px;
+  min-width: min(380px, calc(100vw - 48px));
+}
+.remind-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.reminder-actions .danger-text {
+  color: var(--danger);
+}

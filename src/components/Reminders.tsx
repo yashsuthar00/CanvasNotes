@@ -1,29 +1,32 @@
 // The bell in the top bar (every reminder that is due or coming up, on any
 // board) and the pop-overs that appear when one is about to come or is due.
 import { useEffect, useRef, useState } from 'react';
-import { reminderState } from '../../shared/recur.mjs';
+import { parseAt, reminderOf, reminderState, zonedEpoch } from '../../shared/recur.mjs';
 import { t } from '../i18n';
-import { useStore } from '../store';
-import type { ElementOf } from '../types';
-import { boardTitle, dismissAlert, formatWhen, goToCard, markDone, REPEAT_LABELS, snooze, useAlerts, useNow } from '../reminders';
+import { setState, useStore } from '../store';
+import type { El, ReminderContent } from '../types';
+import { boardTitle, cardPicture, dismissAlert, formatWhen, goToCard, markDone, quickAt, reminderTitle, removeCardReminder, REPEAT_LABELS, setCardReminder, snooze, useAlerts, useNow, zone } from '../reminders';
+import { TYPE_LABEL } from './Panels';
+import { Dialog } from './MoreModals';
 
 const BELL = 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0';
 
-type Row = { el: ElementOf<'reminder'>; state: ReturnType<typeof reminderState> };
+type Row = { el: El; r: ReminderContent; state: ReturnType<typeof reminderState> };
 
 function useReminders(now: number) {
   const elements = useStore((s) => s.elements);
   const rows: Row[] = [];
   for (const el of Object.values(elements)) {
-    if (el.type !== 'reminder' || el.section !== 'canvas' || !el.content.title || !el.content.at) continue;
-    rows.push({ el, state: reminderState(el.content, now) });
+    const r = reminderOf(el) as ReminderContent | null;
+    if (!r || (el.type === 'reminder' && !r.title)) continue;
+    rows.push({ el, r, state: reminderState(r, now) });
   }
   const due = rows.filter((r) => r.state.kind === 'due').sort((a, b) => a.state.at! - b.state.at!);
   const upcoming = rows.filter((r) => r.state.kind !== 'due' && r.state.at !== null).sort((a, b) => a.state.at! - b.state.at!);
   return { due, upcoming };
 }
 
-function Actions({ el, onOpen, onDismiss }: { el: ElementOf<'reminder'>; onOpen?: () => void; onDismiss?: () => void }) {
+function Actions({ el, onOpen, onDismiss }: { el: El; onOpen?: () => void; onDismiss?: () => void }) {
   return (
     <div className="rem-actions">
       <button className="primary" onClick={() => markDone(el.id)}>
@@ -38,8 +41,15 @@ function Actions({ el, onOpen, onDismiss }: { el: ElementOf<'reminder'>; onOpen?
   );
 }
 
+// A small picture of the card (or its kind), so you see what the reminder is about.
+function Thumb({ el }: { el: El }) {
+  const pic = cardPicture(el);
+  if (el.type === 'reminder') return null;
+  return pic ? <img className="rem-thumb" src={pic} alt="" /> : <span className="rem-thumb kind">{t(TYPE_LABEL[el.type])}</span>;
+}
+
 function when(r: Row) {
-  const c = r.el.content;
+  const c = r.r;
   const s = r.state;
   const text =
     s.kind === 'due'
@@ -66,7 +76,7 @@ export function ReminderBell() {
       window.removeEventListener('keydown', esc);
     };
   }, [open]);
-  const go = (el: ElementOf<'reminder'>) => {
+  const go = (el: El) => {
     setOpen(false);
     goToCard(el);
   };
@@ -88,8 +98,11 @@ export function ReminderBell() {
           {due.map((r) => (
             <div key={r.el.id} className="rem-row due" data-reminder={r.el.id}>
               <button className="rem-row-main" onClick={() => go(r.el)}>
-                <span className="rem-row-title">{r.el.content.title}</span>
-                <span className="rem-row-when">{when(r)}</span>
+                <Thumb el={r.el} />
+                <span className="rem-row-text">
+                  <span className="rem-row-title">{reminderTitle(r.el, r.r)}</span>
+                  <span className="rem-row-when">{when(r)}</span>
+                </span>
               </button>
               <Actions el={r.el} />
             </div>
@@ -98,8 +111,11 @@ export function ReminderBell() {
           {upcoming.slice(0, 12).map((r) => (
             <div key={r.el.id} className="rem-row" data-reminder={r.el.id}>
               <button className="rem-row-main" onClick={() => go(r.el)}>
-                <span className="rem-row-title">{r.el.content.title}</span>
-                <span className="rem-row-when">{when(r)}</span>
+                <Thumb el={r.el} />
+                <span className="rem-row-text">
+                  <span className="rem-row-title">{reminderTitle(r.el, r.r)}</span>
+                  <span className="rem-row-when">{when(r)}</span>
+                </span>
               </button>
             </div>
           ))}
@@ -118,8 +134,10 @@ export function ReminderAlerts() {
     <div className="rem-alerts" aria-live="assertive">
       {alerts.map((a) => {
         const el = elements[a.id];
-        if (el?.type !== 'reminder') return null;
-        const state = reminderState(el.content, Math.max(now, Date.now()));
+        const r = reminderOf(el) as ReminderContent | null;
+        if (!el || !r) return null;
+        const state = reminderState(r, Math.max(now, Date.now()));
+        const pic = cardPicture(el);
         const soon = a.kind === 'soon';
         const mins = soon && state.at ? Math.max(1, Math.round((state.at - Date.now()) / 60_000)) : 0;
         return (
@@ -132,14 +150,19 @@ export function ReminderAlerts() {
               </span>
               <div className="rem-alert-text">
                 <div className="rem-alert-kicker">{soon ? t('Coming up in {n} min', { n: mins }) : t('Reminder')}</div>
-                <div className="rem-alert-title">{el.content.title}</div>
-                <div className="rem-alert-when">{when({ el, state })}</div>
-                {el.content.note && <div className="rem-alert-note">{el.content.note}</div>}
+                <div className="rem-alert-title">{reminderTitle(el, r)}</div>
+                <div className="rem-alert-when">{when({ el, r, state })}</div>
+                {r.note && <div className="rem-alert-note">{r.note}</div>}
               </div>
               <button className="rem-alert-close" onClick={() => dismissAlert(a.id)} title={t('Dismiss')} aria-label={t('Dismiss')}>
                 ×
               </button>
             </div>
+            {pic && (
+              <button className="rem-alert-pic" onClick={() => goToCard(el)} title={t('Open')}>
+                <img src={pic} alt="" />
+              </button>
+            )}
             {soon ? (
               <div className="rem-actions">
                 <button
@@ -167,5 +190,96 @@ export function ReminderAlerts() {
         );
       })}
     </div>
+  );
+}
+
+// Right-click → Remind Me → Custom…: the time, repeat and a note for any card.
+export function RemindModal({ id }: { id: string }) {
+  const el = useStore((s) => s.elements[id]);
+  const existing = el && el.type !== 'reminder' ? el.remind : null;
+  const [title, setTitle] = useState(existing?.title ?? '');
+  const [at, setAt] = useState(existing?.at ?? quickAt('tomorrow'));
+  const [repeat, setRepeat] = useState<ReminderContent['repeat']>(existing?.repeat ?? 'none');
+  const [note, setNote] = useState(existing?.note ?? '');
+  const close = () => setState({ modal: null });
+  if (!el || el.type === 'reminder') return null;
+  const tz = existing?.tz ?? zone();
+  const p = parseAt(at);
+  const past = repeat === 'none' && p && zonedEpoch(p.y, p.m, p.d, p.h, p.mi, tz) < Date.now();
+  const save = () => {
+    if (!p) return;
+    setCardReminder(id, { title, at, repeat, note, tz: existing && existing.at === at ? tz : zone() });
+    close();
+  };
+  const name = reminderTitle(el, { title: '', at, tz, repeat });
+  return (
+    <Dialog title="Remind Me">
+      <div className="remind-modal">
+        <div className="remind-target">
+          <Thumb el={el} />
+          <span>{name}</span>
+        </div>
+        <div className="reminder-form" onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'TEXTAREA' && save()}>
+          <input className="reminder-title-input" placeholder={t('What to do (optional)')} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} autoFocus />
+          <div className="reminder-fields">
+            <input type="datetime-local" aria-label={t('When')} value={at} onChange={(e) => e.target.value && setAt(e.target.value)} />
+            <select aria-label={t('Repeat')} value={repeat} onChange={(e) => setRepeat(e.target.value as ReminderContent['repeat'])}>
+              {(Object.keys(REPEAT_LABELS) as ReminderContent['repeat'][]).map((k) => (
+                <option key={k} value={k}>
+                  {t(REPEAT_LABELS[k])}
+                </option>
+              ))}
+            </select>
+          </div>
+          {past && <p className="reminder-warn">{t('That time has passed: it will ring right away.')}</p>}
+          <textarea placeholder={t('Details (optional)')} rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className="reminder-actions">
+            {existing && (
+              <button
+                className="danger-text"
+                onClick={() => {
+                  removeCardReminder(id);
+                  close();
+                }}
+              >
+                {t('Remove Reminder')}
+              </button>
+            )}
+            <span style={{ flex: 1 }} />
+            <button onClick={close}>{t('Cancel')}</button>
+            <button className="primary" onClick={save} disabled={!p}>
+              {t('Save')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+// The bell on a card that carries a reminder: its time, red when due.
+export function RemindBadge({ el }: { el: El }) {
+  const now = useNow();
+  const readOnly = useStore((s) => s.readOnly);
+  if (el.type === 'reminder' || !el.remind || readOnly) return null;
+  const r = el.remind;
+  const s = reminderState(r, Math.max(now, Date.now()));
+  const done = s.kind === 'next' && s.at === null;
+  const label = s.kind === 'due' ? t('Due') : done ? t('Done') : s.at ? formatWhen(s.at, r.tz) : '';
+  return (
+    <button
+      data-nodrag
+      className={`remind-badge ${s.kind}${done ? ' done' : ''}`}
+      title={[reminderTitle(el, r), label].filter(Boolean).join(' · ')}
+      onClick={(e) => {
+        e.stopPropagation();
+        setState({ modal: { kind: 'remind', id: el.id } });
+      }}
+    >
+      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={BELL} />
+      </svg>
+      <span>{label}</span>
+    </button>
   );
 }

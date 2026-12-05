@@ -10,6 +10,7 @@ import { htmlToText, pickFiles } from '../actions';
 import * as api from '../api';
 import { AiIdeasModal, BoardPasswordModal, AccountModal, CropModal, FileInfoModal, ImageSearchModal } from './MoreModals';
 import { t } from '../i18n';
+import { RemindModal } from './Reminders';
 
 const close = () => setState({ modal: null });
 
@@ -39,6 +40,8 @@ export function ModalHost() {
       return <BoardPasswordModal id={modal.id} mode={modal.mode} />;
     case 'account':
       return <AccountModal />;
+    case 'remind':
+      return <RemindModal id={modal.id} />;
   }
 }
 

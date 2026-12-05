@@ -168,8 +168,15 @@ Right-click anything for its menu. `?` lists every shortcut.
   and coming up on every board. The system notification has Done and Snooze
   buttons too. The calendar button opens it as a Google Calendar event;
   right-click → *Download for Any Calendar (.ics)* for Apple or Outlook.
+- **Remind me about a card**: right-click any card (a screenshot, voice note, file,
+  a board like *Resume*…) → *Remind Me* → in 1 hour, this evening, tomorrow morning,
+  next Monday or *Custom…* (time, repeat, what to do). The card gets a bell with the
+  time and glows red when it's due; the pop-up shows its picture. Click the bell to
+  change or remove it. Copies of the card don't carry the reminder.
 - **Reminders on your phone**: install the free [ntfy](https://ntfy.sh) app,
   subscribe to the topic shown in *Account → Reminders on your phone*, and Save. The
+  suggested topic is five random words and a number (e.g. `amber-falcon-river-velvet-orbit-4821`):
+  easy to remember, impossible to guess; *New phrase* makes another. The
   server sends each due reminder there, even with every tab closed; ones that came
   due while it was off arrive as "Missed" when it starts again. Anyone who knows the
   topic can read them, so keep the random one. `CANVASNOTES_NTFY_URL` points it at
@@ -231,7 +238,7 @@ undo, a reload, phones (8 checks, about 20 seconds).
 `npm run test:reminders` checks reminders against a fake ntfy server: the form,
 ringing, Done, snooze, phone alerts sent once, "Missed" after a restart, Google
 Calendar and .ics, the bell and pop-ups, system notification buttons, phones and
-published boards (12 checks, about 40 seconds).
+published boards, reminders on any card (15 checks, about 50 seconds).
 
 These nine start their own servers (ports 5192–5219), so nothing needs to be
 running. With `EVIDENCE_DIR=<folder>` they also keep screenshots and a JSON

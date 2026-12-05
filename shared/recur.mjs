@@ -127,3 +127,11 @@ export function reminderState(r, now) {
   if (open) return { kind: 'due', at: occ, occurrence: occ, key: `${occ}` };
   return { kind: 'next', at: nextOccurrence(r, now), occurrence: null };
 }
+
+// The reminder an element carries: a Reminder card's own content, or one
+// attached to any other card (`remind`). Null when there is none.
+export function reminderOf(el) {
+  if (!el || el.section === 'trash') return null;
+  const r = el.type === 'reminder' ? el.content : el.remind;
+  return r && r.at && r.tz ? r : null;
+}

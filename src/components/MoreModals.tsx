@@ -24,7 +24,7 @@ function useEscape() {
   }, []);
 }
 
-function Dialog({ title, children, wide }: { title: string; children: React.ReactNode; wide?: boolean }) {
+export function Dialog({ title, children, wide }: { title: string; children: React.ReactNode; wide?: boolean }) {
   useEscape();
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && close()}>
@@ -332,6 +332,7 @@ function PhoneReminders() {
       <p className="side-sub">
         {t('Install the free ntfy app, subscribe to this topic, then Save. Anyone who knows the topic can read the alerts, so keep it long and random.')}
       </p>
+      <p className="side-sub">{t('Five random words are easy to remember and impossible to guess. Write it down: it is also your password for these alerts.')}</p>
       <div className="notify-row">
         <input aria-label={t('ntfy topic')} value={topic} maxLength={64} spellCheck={false} onChange={(e) => setTopic(e.target.value.trim())} />
         <button onClick={save} disabled={topic === saved}>
@@ -339,6 +340,7 @@ function PhoneReminders() {
         </button>
       </div>
       <div className="notify-row">
+        <button onClick={() => setTopic(randomTopic())}>{t('New phrase')}</button>
         <button onClick={() => void test()} disabled={busy || !validTopic(topic)}>
           {t('Send a test')}
         </button>
