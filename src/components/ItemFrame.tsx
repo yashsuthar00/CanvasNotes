@@ -13,8 +13,9 @@ const RESIZABLE = new Set(['note', 'heading', 'todo', 'image', 'link', 'column',
 export const ItemFrame = memo(function ItemFrame({ id, inColumn = false }: { id: string; inColumn?: boolean }) {
   const el = useElement(id);
   const selected = useStore((s) => s.selection.includes(id));
-  const editing = useStore((s) => s.editingId === id);
   const ctx = useCanvas();
+  // With the same board open in two panes, only the active pane's copy opens for editing.
+  const editing = useStore((s) => s.editingId === id) && ctx.active;
   if (!el || el.type === 'line') return null;
 
   const drag = ctx.drag;

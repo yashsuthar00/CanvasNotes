@@ -1,7 +1,11 @@
 import { createContext, useContext, type PointerEvent, type MouseEvent } from 'react';
 import type { El, Rect } from '../types';
 
-export type DropTarget = { kind: 'column'; id: string; index: number } | { kind: 'board'; id: string };
+export type DropTarget =
+  | { kind: 'column'; id: string; index: number }
+  | { kind: 'board'; id: string }
+  // Another split pane: its board, and the pointer in that board's world.
+  | { kind: 'pane'; id: string; boardId: string; x: number; y: number; clientX: number; clientY: number };
 
 export interface DragState {
   ids: string[];
@@ -9,9 +13,13 @@ export interface DragState {
   dy: number;
   target: DropTarget | null;
   startRects: Map<string, Rect>;
+  // Pointer position in the source board's world when the drag started.
+  startWorld?: { x: number; y: number };
 }
 
 export interface CanvasApi {
+  // This canvas is the active split pane (always true without a split).
+  active: boolean;
   drag: DragState | null;
   // Card held long enough on a touch screen to be dragged.
   armedId: string | null;

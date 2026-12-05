@@ -888,6 +888,19 @@ const SHORTCUT_SECTIONS: [string, [string, string][]][] = [
       ['Esc or Ctrl S', 'Save current drawing'],
     ],
   ],
+  [
+    'Split view',
+    [
+      ['Ctrl \\ or the Split button', 'Open another board side by side'],
+      ['Ctrl Alt Enter', 'Fill the window with one pane / show all again'],
+      ['Alt 1–9', 'Go to pane 1–9'],
+      ['Ctrl Alt W', 'Close the active pane'],
+      ['Shift + drag to another pane', 'Move the cards there'],
+      ['Ctrl + drag to another pane', 'Copy the cards there'],
+      ['Ctrl Shift + drag to another pane', 'Link the cards there (synced copies)'],
+      ['Drag to another pane, no key', 'Ask: move, copy or link'],
+    ],
+  ],
 ];
 
 export function ShortcutsPanel() {

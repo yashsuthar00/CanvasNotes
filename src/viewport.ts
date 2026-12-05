@@ -1,9 +1,13 @@
-// Per-board pan/zoom, kept out of the element store so panning does not
+// Per-pane pan/zoom, kept out of the element store so panning does not
 // re-render every card. Also holds the measured world rect of every rendered
 // element, used for lines, drop targets and "fit to content".
+//
+// Split view: every pane has its own view, keyed "<board>~<pane>". Callers
+// outside the canvas pass a plain board id and get the active pane's view.
 import { useSyncExternalStore } from 'react';
 import type { Rect, Viewport } from './types';
 import { userKey } from './api';
+import { getState, setActivePane } from './store';
 
 const DEFAULT_VP: Viewport = { x: 120, y: 90, zoom: 1 };
 export const MIN_ZOOM = 0.1;
@@ -11,121 +15,180 @@ export const MAX_ZOOM = 3;
 
 const viewports: Record<string, Viewport> = {};
 const vpListeners = new Set<() => void>();
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
+const saveTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 
-export function getViewport(boardId: string): Viewport {
-  if (!viewports[boardId]) {
+export function paneKey(paneId: string, boardId: string) {
+  return `${boardId}~${paneId}`;
+}
+
+// The first pane keeps the storage name views always had.
+function storageName(key: string) {
+  const [board, pane] = key.split('~');
+  return userKey(`cn:vp:${pane === 'main' ? board : key}`);
+}
+
+function activePane() {
+  return getState().activePane;
+}
+
+function resolve(key: string) {
+  if (key.includes('~')) return key;
+  return paneKey(activePane(), key);
+}
+
+export function getViewport(boardOrKey: string): Viewport {
+  const key = resolve(boardOrKey);
+  if (!viewports[key]) {
     let vp = DEFAULT_VP;
     try {
-      const raw = localStorage.getItem(userKey(`cn:vp:${boardId}`));
+      const raw = localStorage.getItem(storageName(key));
       if (raw) {
         const parsed = JSON.parse(raw);
         if ([parsed.x, parsed.y, parsed.zoom].every((n) => typeof n === 'number' && Number.isFinite(n))) vp = parsed;
       }
     } catch {}
-    viewports[boardId] = vp;
+    viewports[key] = vp;
   }
-  return viewports[boardId];
+  return viewports[key];
 }
 
-export function setViewport(boardId: string, vp: Viewport) {
-  viewports[boardId] = { ...vp, zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, vp.zoom)) };
+export function setViewport(boardOrKey: string, vp: Viewport) {
+  const key = resolve(boardOrKey);
+  viewports[key] = { ...vp, zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, vp.zoom)) };
   vpListeners.forEach((l) => l());
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
+  clearTimeout(saveTimers[key]);
+  saveTimers[key] = setTimeout(() => {
     try {
-      localStorage.setItem(userKey(`cn:vp:${boardId}`), JSON.stringify(viewports[boardId]));
+      localStorage.setItem(storageName(key), JSON.stringify(viewports[key]));
     } catch {}
   }, 300);
 }
 
-export function useViewport(boardId: string): Viewport {
+export function useViewport(boardOrKey: string): Viewport {
   return useSyncExternalStore(
     (l) => {
       vpListeners.add(l);
       return () => vpListeners.delete(l);
     },
-    () => getViewport(boardId),
+    () => getViewport(boardOrKey),
   );
 }
 
 // ---------------------------------------------------------------- canvas geometry
 
-let canvasNode: HTMLElement | null = null;
-let currentBoard = 'root';
+const canvases = new Map<string, { node: HTMLElement; boardId: string }>();
 
-export function registerCanvas(node: HTMLElement | null, boardId: string) {
-  canvasNode = node;
-  currentBoard = boardId;
+export function registerCanvas(node: HTMLElement | null, boardId: string, paneId = 'main') {
+  if (node) canvases.set(paneId, { node, boardId });
+  else if (canvases.get(paneId)?.boardId === boardId) {
+    canvases.delete(paneId);
+    rectsByPane.delete(paneId);
+  }
 }
 
-export function canvasRect(): DOMRect | null {
-  return canvasNode?.getBoundingClientRect() ?? null;
+function canvasNode(paneId = activePane()) {
+  return canvases.get(paneId)?.node ?? null;
 }
 
-export function isOverCanvas(clientX: number, clientY: number): boolean {
-  const r = canvasRect();
-  if (!r || clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) return false;
+export function canvasRect(paneId?: string): DOMRect | null {
+  return canvasNode(paneId)?.getBoundingClientRect() ?? null;
+}
+
+// The pane whose board is under a screen point (null over anything else).
+export function paneAt(clientX: number, clientY: number): string | null {
   const hit = document.elementFromPoint(clientX, clientY);
-  return !!hit && !!canvasNode && canvasNode.contains(hit);
+  if (!hit) return null;
+  for (const [id, c] of canvases) if (c.node.contains(hit)) return id;
+  return null;
 }
 
-export function screenToWorld(clientX: number, clientY: number, boardId = currentBoard) {
-  const r = canvasRect();
-  const vp = getViewport(boardId);
+// Used where something is about to be dropped on the board: the pane under the
+// point becomes the active one, so the drop lands on the board it's dropped on.
+export function isOverCanvas(clientX: number, clientY: number): boolean {
+  const pane = paneAt(clientX, clientY);
+  if (pane && pane !== activePane()) setActivePane(pane);
+  return pane !== null;
+}
+
+function keyFor(boardOrKey?: string) {
+  if (boardOrKey) return resolve(boardOrKey);
+  const pane = activePane();
+  return paneKey(pane, canvases.get(pane)?.boardId ?? getState().boardId);
+}
+
+function paneOfKey(key: string) {
+  return key.split('~')[1];
+}
+
+export function screenToWorld(clientX: number, clientY: number, boardOrKey?: string) {
+  const key = keyFor(boardOrKey);
+  const r = canvasRect(paneOfKey(key));
+  const vp = getViewport(key);
   return { x: (clientX - (r?.left ?? 0) - vp.x) / vp.zoom, y: (clientY - (r?.top ?? 0) - vp.y) / vp.zoom };
 }
 
-export function viewCenter(boardId = currentBoard) {
-  const r = canvasRect();
-  return screenToWorld((r?.left ?? 0) + (r?.width ?? 800) / 2, (r?.top ?? 0) + (r?.height ?? 600) / 2, boardId);
+export function viewCenter(boardOrKey?: string) {
+  const key = keyFor(boardOrKey);
+  const r = canvasRect(paneOfKey(key));
+  return screenToWorld((r?.left ?? 0) + (r?.width ?? 800) / 2, (r?.top ?? 0) + (r?.height ?? 600) / 2, key);
 }
 
-export function zoomAt(boardId: string, factor: number, clientX?: number, clientY?: number) {
-  const r = canvasRect();
-  const vp = getViewport(boardId);
+export function zoomAt(boardOrKey: string, factor: number, clientX?: number, clientY?: number) {
+  const key = resolve(boardOrKey);
+  const r = canvasRect(paneOfKey(key));
+  const vp = getViewport(key);
   const cx = clientX ?? (r ? r.left + r.width / 2 : 0);
   const cy = clientY ?? (r ? r.top + r.height / 2 : 0);
   const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, vp.zoom * factor));
   const px = cx - (r?.left ?? 0);
   const py = cy - (r?.top ?? 0);
-  setViewport(boardId, { zoom, x: px - ((px - vp.x) * zoom) / vp.zoom, y: py - ((py - vp.y) * zoom) / vp.zoom });
+  setViewport(key, { zoom, x: px - ((px - vp.x) * zoom) / vp.zoom, y: py - ((py - vp.y) * zoom) / vp.zoom });
 }
 
-export function centerOn(boardId: string, rect: Rect, zoom?: number) {
-  const r = canvasRect();
-  const vp = getViewport(boardId);
+export function centerOn(boardOrKey: string, rect: Rect, zoom?: number) {
+  const key = resolve(boardOrKey);
+  const r = canvasRect(paneOfKey(key));
+  const vp = getViewport(key);
   const z = zoom ?? vp.zoom;
   const w = r?.width ?? 800;
   const h = r?.height ?? 600;
-  setViewport(boardId, { zoom: z, x: w / 2 - (rect.x + rect.w / 2) * z, y: h / 2 - (rect.y + rect.h / 2) * z });
+  setViewport(key, { zoom: z, x: w / 2 - (rect.x + rect.w / 2) * z, y: h / 2 - (rect.y + rect.h / 2) * z });
 }
 
-export function fitRects(boardId: string, list: Rect[]) {
-  const r = canvasRect();
+export function fitRects(boardOrKey: string, list: Rect[]) {
+  const key = resolve(boardOrKey);
+  const r = canvasRect(paneOfKey(key));
   if (!r) return;
-  if (list.length === 0) return setViewport(boardId, DEFAULT_VP);
+  if (list.length === 0) return setViewport(key, DEFAULT_VP);
   const box = union(list);
   const pad = 80;
   const zoom = Math.min(1.25, Math.max(MIN_ZOOM, Math.min((r.width - pad * 2) / box.w, (r.height - pad * 2) / box.h)));
-  centerOn(boardId, box, zoom);
+  centerOn(key, box, zoom);
 }
 
 // ---------------------------------------------------------------- measured rects
 
-let rects = new Map<string, Rect>();
+// World rects are the same in every pane showing a board, so lookups by id
+// try the active pane first and then the others.
+const rectsByPane = new Map<string, Map<string, Rect>>();
+const EMPTY = new Map<string, Rect>();
 let rectsVersion = 0;
 const rectListeners = new Set<() => void>();
 
 export function getRect(id: string): Rect | undefined {
-  return rects.get(id);
+  const own = rectsByPane.get(activePane())?.get(id);
+  if (own) return own;
+  for (const m of rectsByPane.values()) if (m.has(id)) return m.get(id);
+  return undefined;
 }
 
-export function allRects(): Map<string, Rect> {
-  return rects;
+// Rects of everything shown in a pane (the active one by default).
+export function allRects(paneId = activePane()): Map<string, Rect> {
+  return rectsByPane.get(paneId) ?? EMPTY;
 }
 
-export function replaceRects(next: Map<string, Rect>) {
+export function replaceRects(next: Map<string, Rect>, paneId = 'main') {
+  const rects = rectsByPane.get(paneId) ?? EMPTY;
   let changed = next.size !== rects.size;
   if (!changed) {
     for (const [id, r] of next) {
@@ -137,7 +200,7 @@ export function replaceRects(next: Map<string, Rect>) {
     }
   }
   if (!changed) return;
-  rects = next;
+  rectsByPane.set(paneId, next);
   rectsVersion++;
   rectListeners.forEach((l) => l());
 }
@@ -190,8 +253,9 @@ function panStep(now: number) {
   }
   const len = Math.hypot(dx, dy);
   const dist = PAN_SPEED * (panFast ? 2.5 : 1) * dt;
-  const vp = getViewport(currentBoard);
-  setViewport(currentBoard, { ...vp, x: vp.x + (dx / len) * dist, y: vp.y + (dy / len) * dist });
+  const key = keyFor();
+  const vp = getViewport(key);
+  setViewport(key, { ...vp, x: vp.x + (dx / len) * dist, y: vp.y + (dy / len) * dist });
   panFrame = requestAnimationFrame(panStep);
 }
 
@@ -220,7 +284,8 @@ export function isKeyPanning() {
 // view meanwhile (a drag, the wheel, the arrow keys), so the user always wins.
 let flight = 0;
 
-export function flyTo(boardId: string, to: Viewport, ms = 320) {
+export function flyTo(boardOrKey: string, to: Viewport, ms = 320) {
+  const boardId = resolve(boardOrKey);
   const from = getViewport(boardId);
   if (ms <= 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     flight = 0;
@@ -245,8 +310,9 @@ export function flyTo(boardId: string, to: Viewport, ms = 320) {
 // The view that shows a world rect in the middle of the board: the current zoom
 // (at least 100% when zoomed far out, so cards are readable on arrival), or
 // zoomed out just enough to fit it.
-export function viewFor(boardId: string, rect: Rect, pad = 60): Viewport {
-  const r = canvasRect();
+export function viewFor(boardOrKey: string, rect: Rect, pad = 60): Viewport {
+  const boardId = resolve(boardOrKey);
+  const r = canvasRect(paneOfKey(boardId));
   const w = r?.width ?? 800;
   const h = r?.height ?? 600;
   const current = getViewport(boardId).zoom;

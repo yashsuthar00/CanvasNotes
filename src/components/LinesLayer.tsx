@@ -2,6 +2,7 @@ import { useMemo, useRef, useEffect, type PointerEvent, type MouseEvent } from '
 import { getState, patchElement, startEditing, useStore } from '../store';
 import type { El, LineEnd, Rect } from '../types';
 import { getRect, useRectsVersion } from '../viewport';
+import { useCanvas } from './canvasContext';
 import type { DragState } from './canvasContext';
 
 export interface LineDraft {
@@ -68,7 +69,8 @@ export function LinesLayer({ boardId, draft, drag, onLinePointerDown, onHandlePo
   useRectsVersion();
   const key = useStore((s) => linesKey(s, boardId));
   const selection = useStore((s) => s.selection);
-  const editingId = useStore((s) => s.editingId);
+  const editingNow = useStore((s) => s.editingId);
+  const editingId = useCanvas().active ? editingNow : null;
   const lines = useMemo(
     () => (key ? key.split(',').map((k) => getState().elements[k.split(':')[0]]).filter((el): el is Extract<El, { type: 'line' }> => el?.type === 'line') : []),
     [key],
