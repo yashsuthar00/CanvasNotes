@@ -420,6 +420,7 @@ const cardFromHash = () => location.hash.match(/^#\/b\/[\w-]+\/c\/([\w-]+)/)?.[1
 // Asked once, when the first reminder is saved (it needs a click to ask).
 export function askToNotify() {
   if (typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission().catch(() => {});
+  maybeAskPhoneSetup();
 }
 
 // ---------------------------------------------------------------- phone notifications (ntfy)
@@ -434,11 +435,23 @@ export function notifySettings(): NotifySettings | null {
   return (root?.type === 'board' && root.content.notify) || null;
 }
 
-export function saveNotifySettings(topic: string) {
-  const notify = topic ? { topic, appUrl: location.origin } : null;
+function patchRoot(content: { notify?: NotifySettings | null; notifyAsked?: boolean }) {
   const root = getState().elements[ROOT_ID];
-  if (root?.type === 'board') patchElement(ROOT_ID, { content: { notify } });
-  else addElements([makeElement('board', { id: ROOT_ID, parentId: SYSTEM_PARENT, content: { title: 'Home', notify } })], { select: false });
+  if (root?.type === 'board') patchElement(ROOT_ID, { content }, { history: false });
+  else addElements([makeElement('board', { id: ROOT_ID, parentId: SYSTEM_PARENT, content: { title: 'Home', ...content } })], { select: false });
+}
+
+export function saveNotifySettings(topic: string) {
+  patchRoot({ notify: topic ? { topic, appUrl: location.origin } : null, notifyAsked: true });
+}
+
+// After the first reminder (once, on any device): offer to set up phone alerts.
+export function maybeAskPhoneSetup() {
+  const { readOnly, elements } = getState();
+  const root = elements[ROOT_ID];
+  if (readOnly || notifySettings() || (root?.type === 'board' && root.content.notifyAsked)) return;
+  patchRoot({ notifyAsked: true });
+  setState({ modal: { kind: 'phoneSetup' } });
 }
 
 // A topic you can remember but nobody can guess: five random words and a
@@ -447,9 +460,14 @@ const WORDS = (
   'amber anchor apple arrow aspen atlas autumn badge bamboo banner basil beacon berry birch bison blaze bloom border breeze brick bridge brook bubble cabin cactus camel candle canyon carbon cargo castle cedar cello chalk cherry cider cinder citrus clover cobalt comet copper coral cotton crane crater crystal cube dahlia daisy delta denim desert dragon drift dune eagle ember emerald falcon feather fern fiddle fig flame flint forest fossil fox frost galaxy garnet gecko ginger glacier globe granite grape gravel harbor hazel heron honey horizon husky iceberg indigo iris island ivory jade jasmine jelly juniper kayak kettle kiwi koala lagoon lantern lava lemon lily linen lotus lunar magnet mango maple marble meadow melon meteor mint mirror monsoon moss nectar needle nickel nova oak oasis ocean olive onyx opal orbit orchid otter owl paddle panda paper parrot pearl pebble pepper petal pilot pine planet plum polar poppy prism pumpkin quartz quill rabbit radar rain raven reef ribbon river robin rocket ruby saffron sage salmon sand satin saturn scarlet shadow shell silver sketch sky slate snow sonic spark spruce squid star stone storm sugar summit sun swan tango thistle thunder tiger timber topaz tulip tundra turtle velvet violet walnut willow winter wolf yarrow zebra zephyr'
 ).split(' ');
 export function randomTopic() {
-  const pick = new Uint32Array(6);
+  const words: string[] = [];
+  const pick = new Uint32Array(1);
+  while (words.length < 5) {
+    crypto.getRandomValues(pick);
+    const word = WORDS[pick[0] % WORDS.length];
+    if (!words.includes(word)) words.push(word);
+  }
   crypto.getRandomValues(pick);
-  const words = Array.from(pick.slice(0, 5), (n) => WORDS[n % WORDS.length]);
-  return `${words.join('-')}-${1000 + (pick[5] % 9000)}`;
+  return `${words.join('-')}-${1000 + (pick[0] % 9000)}`;
 }
 export const validTopic = (topic: string) => /^[\w-]{6,64}$/.test(topic);

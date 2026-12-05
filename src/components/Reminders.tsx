@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { parseAt, reminderOf, reminderState, zonedEpoch } from '../../shared/recur.mjs';
 import { t } from '../i18n';
 import { setState, useStore } from '../store';
-import type { El, ReminderContent } from '../types';
+import { ROOT_ID, type El, type ReminderContent } from '../types';
 import { boardTitle, cardPicture, dismissAlert, formatWhen, goToCard, markDone, quickAt, reminderTitle, removeCardReminder, REPEAT_LABELS, setCardReminder, snooze, useAlerts, useNow, zone } from '../reminders';
 import { TYPE_LABEL } from './Panels';
 import { Dialog } from './MoreModals';
@@ -119,8 +119,30 @@ export function ReminderBell() {
               </button>
             </div>
           ))}
+          <PhoneFooter onOpen={() => setOpen(false)} />
         </div>
       )}
+    </div>
+  );
+}
+
+// Where phone alerts go, and a way to change it.
+function PhoneFooter({ onOpen }: { onOpen: () => void }) {
+  const topic = useStore((s) => {
+    const root = s.elements[ROOT_ID];
+    return root?.type === 'board' ? (root.content.notify?.topic ?? '') : '';
+  });
+  return (
+    <div className="rem-phone">
+      <span>{topic ? t('Phone alerts: {topic}', { topic }) : t('Phone alerts are off')}</span>
+      <button
+        onClick={() => {
+          onOpen();
+          setState({ modal: { kind: 'phoneSetup' } });
+        }}
+      >
+        {topic ? t('Change') : t('Set up')}
+      </button>
     </div>
   );
 }
@@ -208,8 +230,8 @@ export function RemindModal({ id }: { id: string }) {
   const past = repeat === 'none' && p && zonedEpoch(p.y, p.m, p.d, p.h, p.mi, tz) < Date.now();
   const save = () => {
     if (!p) return;
-    setCardReminder(id, { title, at, repeat, note, tz: existing && existing.at === at ? tz : zone() });
     close();
+    setCardReminder(id, { title, at, repeat, note, tz: existing && existing.at === at ? tz : zone() });
   };
   const name = reminderTitle(el, { title: '', at, tz, repeat });
   return (

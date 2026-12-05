@@ -41,10 +41,11 @@ const ops = (p, list) => p.request.post(`${B}/api/ops`, { data: { ops: list } })
 const state = async (p) => Object.fromEntries((await (await p.request.get(`${B}/api/state`)).json()).elements.map((e) => [e.id, e]));
 const sentFor = (title) => sent.filter((m) => m.title.endsWith(title));
 
-async function open(options = {}) {
+async function open({ firstTime, ...options } = {}) {
   const p = await suite.newPage({ timezoneId: TZ, ...options });
   await suite.signup(p, B, `rem-${rand()}@example.com`, 'owner-password');
   await ops(p, [el('rb', 'board', { parentId: 'root', w: 110, content: { title: 'Bugs' } })]);
+  if (!firstTime) await ops(p, [el('root', 'board', { parentId: '__system', content: { title: 'Home', notifyAsked: true } })]);
   await p.goto(`${B}/#/b/rb`);
   await p.waitForSelector('.toolbar');
   await wait(300);
@@ -397,6 +398,41 @@ await check('R15', 'Copies do not carry the reminder; the suggested topic is fiv
   const other = await q.locator('input[aria-label="ntfy topic"]').inputValue();
   assert(other !== topic && /^([a-z]+-){5}\d{4}$/.test(other), other);
   fact(`topics: ${topic}, ${other}`);
+});
+
+await check('R16', 'First reminder ever: the phone set-up is offered once (Not now is remembered); the bell can change it later', async () => {
+  const q = await open({ firstTime: true });
+  await ops(q, [el('n2', 'note', { x: 200, y: 160, w: 220, content: { html: '<p>Call the bank</p>' } })]);
+  await q.reload();
+  await q.locator('[data-el="n2"]').click({ button: 'right' });
+  await q.locator('.menu button.has-sub', { hasText: 'Remind Me' }).click();
+  await q.locator('.menu-sub button', { hasText: 'In 1 hour' }).click();
+  await q.locator('.phone-setup').waitFor({ timeout: 3000 });
+  const phrase = await q.locator('.phone-setup input[aria-label="ntfy topic"]').inputValue();
+  assert(/^([a-z]+-){5}\d{4}$/.test(phrase), phrase);
+  await shot(q, 'first-time set-up');
+  await q.locator('.phone-setup-foot button', { hasText: 'Not now' }).click();
+  await wait(900);
+  // Another reminder, and a reload: not asked again.
+  await q.reload();
+  await q.locator('[data-el="n2"]').click({ button: 'right' });
+  await q.locator('.menu button.has-sub', { hasText: 'Reminder' }).click();
+  await q.locator('.menu-sub button', { hasText: 'Tomorrow morning' }).click();
+  await wait(600);
+  assert(!(await q.locator('.phone-setup').count()), 'asked twice');
+  // Later: the bell → Set up → Save.
+  await q.locator('.rem-bell .icon-btn').click();
+  assert(/Phone alerts are off/.test(await q.locator('.rem-phone').innerText()), 'no footer');
+  await q.locator('.rem-phone button', { hasText: 'Set up' }).click();
+  await q.locator('.phone-setup').waitFor();
+  await q.locator('.phone-setup input[aria-label="ntfy topic"]').fill('my-own-long-phrase-for-alerts-2026');
+  await q.locator('.phone-setup .notify-row button', { hasText: /^Save$/ }).click();
+  await q.locator('.phone-setup-foot button', { hasText: 'Done' }).click();
+  await wait(900);
+  const root = (await state(q)).root;
+  assert(root.content.notify?.topic === 'my-own-long-phrase-for-alerts-2026' && root.content.notifyAsked, JSON.stringify(root.content));
+  await q.locator('.rem-bell .icon-btn').click();
+  assert(/my-own-long-phrase-for-alerts-2026/.test(await q.locator('.rem-phone').innerText()), 'footer not updated');
 });
 
 ntfy.close();

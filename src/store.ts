@@ -17,7 +17,8 @@ export type Modal =
   | { kind: 'aiIdeas'; at?: { x: number; y: number } }
   | { kind: 'boardPassword'; id: string; mode: 'set' | 'unlock' | 'remove' }
   | { kind: 'account' }
-  | { kind: 'remind'; id: string };
+  | { kind: 'remind'; id: string }
+  | { kind: 'phoneSetup' };
 export type Theme = 'system' | 'light' | 'dark';
 
 export interface State {

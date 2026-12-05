@@ -8,7 +8,7 @@ import { wordCount } from '../elements/MoreBodies';
 import { downloadText, htmlToMarkdown, htmlToWordDoc, printHtml, safeFileName } from '../markdown';
 import { htmlToText, pickFiles } from '../actions';
 import * as api from '../api';
-import { AiIdeasModal, BoardPasswordModal, AccountModal, CropModal, FileInfoModal, ImageSearchModal } from './MoreModals';
+import { AiIdeasModal, BoardPasswordModal, AccountModal, PhoneSetupModal, CropModal, FileInfoModal, ImageSearchModal } from './MoreModals';
 import { t } from '../i18n';
 import { RemindModal } from './Reminders';
 
@@ -42,6 +42,8 @@ export function ModalHost() {
       return <AccountModal />;
     case 'remind':
       return <RemindModal id={modal.id} />;
+    case 'phoneSetup':
+      return <PhoneSetupModal />;
   }
 }
 

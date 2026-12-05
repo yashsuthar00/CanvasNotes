@@ -51,6 +51,8 @@ export interface BoardContent {
   publicToken?: string | null;
   // Home only: where reminders are sent as phone notifications.
   notify?: { topic: string; appUrl: string } | null;
+  // Home only: the phone set-up was offered once (after the first reminder).
+  notifyAsked?: boolean;
 }
 export interface AliasContent {
   boardId: string;

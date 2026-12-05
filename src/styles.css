@@ -4071,3 +4071,60 @@ body {
 .reminder-actions .danger-text {
   color: var(--danger);
 }
+.rem-phone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px 8px 4px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-2);
+}
+.rem-phone span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rem-phone button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 4px 9px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.phone-setup {
+  padding: 0 16px 14px;
+}
+.phone-setup > p {
+  margin: 4px 0 8px;
+}
+.phone-steps {
+  margin: 0 0 4px;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.phone-setup .account-section {
+  padding: 4px 0 0;
+  border-top: 0;
+}
+.phone-setup .account-section .side-sub {
+  padding: 0;
+  margin: 8px 0;
+}
+.phone-setup-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.phone-setup-foot button {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 8px 14px;
+  cursor: pointer;
+}
