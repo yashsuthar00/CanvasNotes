@@ -86,6 +86,12 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
         hash TEXT NOT NULL,
         PRIMARY KEY (user_id, board_id)
       );
+      -- One PIN per account for locked boards. A board_locks row with an empty hash uses it.
+      CREATE TABLE IF NOT EXISTS lock_pins (
+        user_id TEXT PRIMARY KEY,
+        salt TEXT NOT NULL,
+        hash TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS reminder_sent (
         user_id TEXT NOT NULL,
         el_id TEXT NOT NULL,
@@ -128,6 +134,9 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
       'INSERT INTO board_locks (user_id, board_id, salt, hash) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, board_id) DO UPDATE SET salt = excluded.salt, hash = excluded.hash',
     ),
     deleteLock: db.prepare('DELETE FROM board_locks WHERE user_id = ? AND board_id = ?'),
+    selectPin: db.prepare('SELECT salt, hash FROM lock_pins WHERE user_id = ?'),
+    upsertPin: db.prepare('INSERT INTO lock_pins (user_id, salt, hash) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET salt = excluded.salt, hash = excluded.hash'),
+    deletePin: db.prepare('DELETE FROM lock_pins WHERE user_id = ?'),
     userCount: db.prepare('SELECT COUNT(*) AS n FROM users'),
     listUsers: db.prepare('SELECT email, name, created_at FROM users ORDER BY created_at'),
     userByEmail: db.prepare('SELECT * FROM users WHERE email = ?'),
@@ -194,6 +203,11 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
       const owner = q.tokenOwner.get(String(token))?.user_id;
       if ((owner !== undefined && owner !== userId) || !/^[\w-]{16,64}$/.test(String(token))) el = { ...el, content: { ...el.content, publicToken: null } };
     }
+    // Whether a board is locked is the server's to say; the app's copy of that is never stored.
+    if (el.type === 'board' && el.content && typeof el.content === 'object' && 'protected' in el.content) {
+      const { protected: _p, unlocked: _u, lock: _l, ...content } = el.content;
+      el = { ...el, content };
+    }
     const json = JSON.stringify(el);
     if (json.length > maxElementBytes) throw Object.assign(new Error('This card is too large to save.'), { status: 413 });
     q.upsert.run(userId, el.id, json, Date.now());
@@ -249,7 +263,8 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
       return q.publishers.all().map((r) => r.user_id);
     },
 
-    // ----- password-protected boards: board id → { salt, hash }. Hashes never leave the server.
+    // ----- locked boards: board id → { salt, hash }, both empty when the account's PIN locks it.
+    // Hashes never leave the server.
     locks(userId) {
       return new Map(q.selectLocks.all(userId).map((r) => [r.board_id, { salt: r.salt, hash: r.hash }]));
     },
@@ -259,6 +274,12 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
     },
     removeLock(userId, id) {
       q.deleteLock.run(userId, id);
+      version++;
+    },
+
+    lockPin: (userId) => q.selectPin.get(userId) ?? null,
+    setLockPin(userId, salt, hash) {
+      q.upsertPin.run(userId, salt, hash);
       version++;
     },
 
@@ -288,6 +309,7 @@ export function openStore(file, { maxElementBytes = 5 * 1024 * 1024, maxUserByte
         const names = q.userUploads.all(id).map((r) => r.name);
         q.clear.run(id);
         q.deleteLocks.run(id);
+        q.deletePin.run(id);
         q.deleteUploads.run(id);
         q.deleteReminderSent.run(id);
         q.deleteUser.run(id);

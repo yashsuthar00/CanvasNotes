@@ -187,6 +187,15 @@ export function createAccounts(store, options = {}) {
       return { status: 200, body: { ok: true } };
     },
 
+    // The account password, asked again before something sensitive. Returns a failed reply, or null.
+    async checkPassword(user, password) {
+      if (sensitive.blocked(user.id)) return fail(429, 'Too many attempts. Try again in a few minutes.');
+      sensitive.hit(user.id); // counted first, so many guesses at once can't slip past the limit
+      if (!(await passwordMatches(store.userById(user.id), password ?? ''))) return fail(401, 'Your password is incorrect.');
+      sensitive.reset(user.id);
+      return null;
+    },
+
     // Returns the uploaded file names that no other account uses (safe to delete from disk).
     async deleteAccount(req, user, { password } = {}) {
       if (sensitive.blocked(user.id)) return fail(429, 'Too many attempts. Try again in a few minutes.');

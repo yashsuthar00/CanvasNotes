@@ -150,7 +150,7 @@ function BoardBody({ el, editing }: BodyProps<'board'>) {
         <div className="board-title">{el.content.title || t('Untitled board')}</div>
       )}
       <div className="board-meta">
-        {el.content.protected ? (el.content.unlocked ? t('🔓 Unlocked') : t('🔒 Password protected')) : counts === 0 ? t('Empty') : t(counts === 1 ? '1 card' : '{n} cards', { n: counts })}
+        {el.content.protected ? (el.content.unlocked ? t('🔓 Unlocked') : t('🔒 Locked')) : counts === 0 ? t('Empty') : t(counts === 1 ? '1 card' : '{n} cards', { n: counts })}
         {el.content.publicToken ? ' · 🌐 Published' : ''}
       </div>
     </div>

@@ -279,7 +279,7 @@ await check('S10', 'Errors never reveal internals (no stack traces, paths or SQL
     await alice.request.post(`${B}/api/ops`, { data: { ops: [{ op: 'put', el: { id: 42 } }] } }),
     await alice.request.post(`${B}/api/ops`, { data: { ops: 'nope' } }),
     await alice.request.get(`${B}/api/nope`),
-    await alice.request.post(`${B}/api/board-lock`, { data: { id: { $gt: '' }, password: ['x'] } }),
+    await alice.request.post(`${B}/api/board-lock`, { data: { id: { $gt: '' }, pin: ['x'] } }),
   ];
   const out = [];
   for (const r of bad) {
@@ -366,16 +366,16 @@ await check('S14', 'Sessions: a new random session on every sign-in (no fixation
 await check('S15', 'Locked boards: a forged unlock cookie does not reveal them', async () => {
   const boardId = `lk-${rand()}`;
   await ops(alice, [{ op: 'put', el: el(boardId, 'board', { title: 'Locked' }) }, { op: 'put', el: el(`lkn-${rand()}`, 'note', { html: '<p>locked secret</p>' }, { parentId: boardId }) }]);
-  await alice.request.post(`${B}/api/board-lock`, { data: { id: boardId, password: 'lock-pass' } });
+  await alice.request.post(`${B}/api/board-lock`, { data: { id: boardId, pin: '402817' } });
   const sid = (await alice.context().cookies(B)).find((c) => c.name === 'cn_sid').value;
   for (const forged of [`${boardId}.AAAAAAAAAAAAAAAAAAAAAA`, `${boardId}.`, boardId, `${boardId}.${'x'.repeat(22)},${boardId}`]) {
     const st = await (await fetch(`${B}/api/state`, { headers: { cookie: `cn_sid=${sid}; cn_unlocked=${encodeURIComponent(forged)}` } })).json();
     assert(!JSON.stringify(st).includes('locked secret'), `forged unlock "${forged}" revealed the board`);
   }
   let last;
-  for (let i = 0; i < 11; i++) last = await alice.request.post(`${B}/api/board-unlock`, { data: { id: boardId, password: `guess${i}` } });
-  assert(last.status() === 429, `11 wrong board passwords → ${last.status()}`);
-  fact('4 forged unlock cookies → contents still hidden; 11 wrong board passwords → 429');
+  for (let i = 0; i < 11; i++) last = await alice.request.post(`${B}/api/board-unlock`, { data: { id: boardId, code: String(100200 + i) } });
+  assert(last.status() === 429, `11 wrong PINs → ${last.status()}`);
+  fact('4 forged unlock cookies → contents still hidden; 11 wrong PINs → 429');
 });
 
 await check('S16', 'Account takeover via extra fields: sign-up and profile updates ignore id, email or role fields', async () => {

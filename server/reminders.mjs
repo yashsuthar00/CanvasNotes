@@ -9,7 +9,7 @@ const MISSED_MS = 3 * 60_000;
 const STALE_MS = 24 * 60 * 60_000;
 export const validTopic = (topic) => typeof topic === 'string' && /^[\w-]{6,64}$/.test(topic);
 
-export function createReminders({ store, ntfyUrl = 'https://ntfy.sh', tickMs = 30_000, log = () => {}, fetchImpl = fetch }) {
+export function createReminders({ store, lockAround = () => null, ntfyUrl = 'https://ntfy.sh', tickMs = 30_000, log = () => {}, fetchImpl = fetch }) {
   let running = false;
 
   async function send(topic, message) {
@@ -41,10 +41,15 @@ export function createReminders({ store, ntfyUrl = 'https://ntfy.sh', tickMs = 3
         const board = store.element(userId, el.parentId);
         const app = /^https?:\/\/[^\s/]+$/.test(notify.appUrl || '') ? notify.appUrl : null;
         const missed = now - s.at > MISSED_MS;
+        // A reminder on a locked board still rings, but doesn't say what it is.
+        const locked = lockAround(userId, el.parentId);
+        const text = locked
+          ? { title: 'Reminder on a locked board', message: locked.content?.title ? `On ${locked.content.title}` : 'Unlock the board to see it.' }
+          : { title, message: r.note || (board?.content?.title ? `On ${board.content.title}` : 'Canvas Notes reminder') };
         try {
           await send(notify.topic, {
-            title: `${missed ? 'Missed: ' : ''}${title}`.slice(0, 250),
-            message: (r.note || (board?.content?.title ? `On ${board.content.title}` : 'Canvas Notes reminder')).slice(0, 2000),
+            title: `${missed ? 'Missed: ' : ''}${text.title}`.slice(0, 250),
+            message: text.message.slice(0, 2000),
             tags: ['alarm_clock'],
             priority: missed ? 3 : 4,
             ...(app ? { click: `${app}/#/b/${el.parentId}/c/${el.id}` } : {}),

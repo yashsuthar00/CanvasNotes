@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { addPane, boardPath, getState, navigate, patchElement, redo, setState, setTheme, toast, undo, useStore, load } from '../store';
+import { addPane, boardPath, getState, navigate, patchElement, redo, setState, setTheme, toast, undo, useStore, load, isClosedBoard } from '../store';
 import { allRects, fitRects, getViewport, setViewport, useViewport, zoomAt } from '../viewport';
 import { ROOT_ID, type El } from '../types';
 import * as api from '../api';
 import { t } from '../i18n';
 import { ReminderBell } from './Reminders';
+import { LockNowButton } from './Locks';
+import { anyOpen, lockNow } from '../locks';
 
 export function TopBar() {
   const boardId = useStore((s) => s.boardId);
@@ -108,6 +110,7 @@ export function TopBar() {
             {panes > 1 && <span className="split-count">{panes}</span>}
           </button>
         )}
+        {!readOnly && <LockNowButton />}
         {!readOnly && <ReminderBell />}
         <button className="icon-btn quick-btn" onClick={() => setState({ panel: getState().panel === 'quick' ? null : 'quick' })} title={t('Quick notes (from any device)')}>
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -187,14 +190,16 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
         const data = JSON.parse(await file.text());
         const elements: El[] = Array.isArray(data) ? data : data.elements;
         if (!Array.isArray(elements)) throw new Error(t('No elements in file'));
-        const replace = window.confirm(
+        // A backup made while boards were locked doesn't hold them, so it must not replace them.
+        const partial = !Array.isArray(data) && data.lockedLeftOut > 0;
+        const replace = !partial && window.confirm(
           t('Import {n} items.\n\nOK = replace everything with this backup\nCancel = merge into current boards', { n: elements.length }),
         );
-        await api.importElements(elements, replace ? 'replace' : 'merge');
+        const { imported } = await api.importElements(elements, replace ? 'replace' : 'merge');
         await load();
-        toast(t('Imported {n} items', { n: elements.length }));
+        toast(t('Imported {n} items', { n: imported }));
       } catch (err) {
-        toast(`Import failed: ${err instanceof Error ? err.message : err}`);
+        toast(`${t('Import failed')}: ${t(err instanceof Error ? err.message : String(err))}`);
       }
     };
     input.click();
@@ -202,7 +207,10 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
 
   return (
     <div ref={ref} className="menu dropdown" role="menu">
-      <a className="menu-link" href="/api/export" download onClick={onClose}>
+      <a className="menu-link" href="/api/export" download onClick={() => {
+        onClose();
+        if (Object.keys(getState().elements).some((id) => isClosedBoard(id))) toast('Locked boards are not in this backup. Unlock them first to include them.');
+      }}>
         {t('Export backup (JSON)')}
       </a>
       <button
@@ -241,6 +249,16 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
       >
         {t('Manage labels')}
       </button>
+      {anyOpen() && (
+        <button
+          onClick={() => {
+            onClose();
+            void lockNow();
+          }}
+        >
+          {t('Lock Now')}
+        </button>
+      )}
       <div className="menu-sep" />
       <button
         onClick={() => {

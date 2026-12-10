@@ -26,6 +26,7 @@ import {
   closePane,
   focusPaneAt,
   toggleMaximize,
+  isClosedBoard,
 } from './store';
 import { Toolbar } from './components/Toolbar';
 import { TopBar } from './components/TopBar';
@@ -61,6 +62,7 @@ import { bufferPendingKey } from './elements/RichText';
 import { jumpToArea } from './areas';
 import { allRects, canvasRect, fitRects, getViewport, setViewport, startKeyPan, stopKeyPan, zoomAt } from './viewport';
 import { SplitView } from './components/SplitView';
+import { anyOpen, lockNow, startLockTimer } from './locks';
 import type { El } from './types';
 import { t } from './i18n';
 
@@ -137,8 +139,13 @@ function onKeyDown(e: KeyboardEvent) {
   const areaKey = e.key.toLowerCase() === 'n' && !mod && !e.altKey;
   // Move mode changes nothing: only looking around (and leaving it) gets through.
   if (state.hand && !isTyping(e.target) && !handAllows(e, mod, pan || areaKey)) return;
-  // A published board can be searched, zoomed and panned, nothing else.
-  if (state.readOnly && !(e.ctrlKey || e.metaKey) && !['Escape', '?'].includes(e.key) && !(e.shiftKey && e.code === 'Digit1') && !pan && !areaKey && !['h', 'v'].includes(key)) return;
+  if (mod && e.shiftKey && key === 'l' && anyOpen()) {
+    e.preventDefault();
+    void lockNow();
+    return;
+  }
+  // A published board can be searched, zoomed and panned, nothing else; the same goes for a locked one.
+  if ((state.readOnly || (isClosedBoard(state.boardId) && !isTyping(e.target))) && !(e.ctrlKey || e.metaKey) && !['Escape', '?'].includes(e.key) && !(e.shiftKey && e.code === 'Digit1') && !pan && !areaKey && !['h', 'v'].includes(key)) return;
   if (mod && key === 'k' && !isTyping(e.target)) {
     e.preventDefault();
     setState({ panel: state.panel === 'search' ? null : 'search' });
@@ -314,7 +321,7 @@ function onBlur() {
 
 function onPaste(e: ClipboardEvent) {
   const state = getState();
-  if (isTyping(e.target) || state.panel || state.modal || state.readOnly || state.hand) return;
+  if (isTyping(e.target) || state.panel || state.modal || state.readOnly || state.hand || isClosedBoard(state.boardId)) return;
   const data = e.clipboardData;
   if (!data) return;
   const at = pastePlacement();
@@ -349,6 +356,7 @@ export function App() {
   useEffect(() => onLangChange(() => setLangVersion((v) => v + 1)), []);
   const readOnly = useStore((s) => s.readOnly);
   const boardId = useStore((s) => s.boardId);
+  const boardLocked = useStore((s) => isClosedBoard(s.boardId, s.elements));
   const boardTitle = useStore((s) => {
     const path = boardPath(s.boardId);
     return path[path.length - 1].title;
@@ -366,12 +374,14 @@ export function App() {
           if (el.type === 'link' && el.content.loading && el.content.url) void fetchLinkPreview(el.id, el.content.url);
         }
       });
+    const stopLockTimer = publicToken ? () => {} : startLockTimer();
     // A published board gets the keys too (onKeyDown lets it search, zoom and pan only).
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     window.addEventListener('paste', onPaste);
     return () => {
+      stopLockTimer();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -400,7 +410,7 @@ export function App() {
   }
 
   return (
-    <div key={langVersion} className={`app ${presenting ? 'presenting' : ''} ${readOnly ? 'read-only' : ''}`}>
+    <div key={langVersion} className={`app ${presenting ? 'presenting' : ''} ${readOnly ? 'read-only' : ''} ${boardLocked ? 'board-locked' : ''}`}>
       {!presenting && <TopBar />}
       {readOnly && <div className="readonly-banner">{t('Read-only board · made with Canvas Notes')}</div>}
       <div className="main">

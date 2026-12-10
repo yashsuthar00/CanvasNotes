@@ -206,7 +206,14 @@ Right-click anything for its menu. `?` lists every shortcut.
   files.
 - **Presentation mode**: Ctrl Shift P, then the arrow keys.
 - **Quick notes**: the inbox icon in the top bar. One holding area shared by every board, handy from your phone.
-- **Private boards**: right-click a board → *Password Protect…*. Its contents stay on the server until you unlock it.
+- **Locked boards**: right-click a board → *Lock Board…*. The first time you choose a
+  6-digit PIN; it opens every board you lock. While locked, nothing inside is sent to
+  the browser: not in search, backups or files, and phone reminders only say "Reminder
+  on a locked board". Boards lock again after 5 minutes without activity, when the
+  browser closes, or at once with **Ctrl Shift L** (or the open padlock in the top bar).
+  *Forgot PIN?* resets it with your account password. A board locked with its own password
+  in an older version keeps it. The lock stops someone at your signed-in browser;
+  notes are not encrypted on the server's disk.
 - **Share read-only**: right-click a board → *Publish Read-only Link*. Anyone with the link can view it without signing in. *Unpublish* turns it off.
 - **Synced copies**: right-click a card → *Create Synced Copy*. Editing one updates the others.
 
@@ -265,6 +272,12 @@ Shift-drag moving, Ctrl-drag copying and the Move / Copy / Link menu between
 panes, files dropped from outside, the layout after a reload, and stacked panes
 on a phone, dropping into a board card, a trashed board's pane going Home
 (11 checks, about 15 seconds).
+
+`npm run test:locks` checks locked boards: choosing, changing and resetting the PIN,
+the lock screen, locking by button, by itself and across tabs, that nothing inside
+leaks or can be changed while locked (export, files, ZIP, import, search, undo,
+reminders, forged cookies), and that no edit is lost when a board locks
+(17 checks, about 35 seconds).
 
 These ten start their own servers (ports 5192–5220), so nothing needs to be
 running. With `EVIDENCE_DIR=<folder>` they also keep screenshots and a JSON

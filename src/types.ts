@@ -44,9 +44,11 @@ export interface BoardContent {
   background?: string | null;
   hideGrid?: boolean;
   template?: boolean;
-  // Set by the server: the board has a password, and whether this browser unlocked it.
+  // Set by the server: the board is locked (with the account's PIN, or a password of its
+  // own from before PINs), and whether this browser unlocked it.
   protected?: boolean;
   unlocked?: boolean;
+  lock?: 'pin' | 'password';
   // Read-only public link token (published board).
   publicToken?: string | null;
   // Home only: where reminders are sent as phone notifications.

@@ -14,11 +14,13 @@ import {
   useStore,
   dependents,
   uid,
+  isClosedBoard,
+  toast,
 } from '../store';
 import * as api from '../api';
 import { LABELS_PARENT, QUICK_PARENT, ROOT_ID, SYSTEM_PARENT, TEMPLATES_PARENT, type El, type ElementOf } from '../types';
 import { STARTER_TEMPLATES, applyStarterTemplate } from '../moreActions';
-import { plainText, columnAt, boardUrl, copyText } from '../actions';
+import { plainText, columnAt, boardUrl, copyText, lockCopiesOf } from '../actions';
 import { useLabels } from './Modals';
 import { isOverCanvas, screenToWorld, allRects, union, canvasRect } from '../viewport';
 import { exportBoardMarkdown, exportBoardPng, exportBoardText, exportBoardWord } from '../exporters';
@@ -533,6 +535,7 @@ export function TemplatesPanel() {
       close();
       return;
     }
+    if (isClosedBoard(template.id)) return toast('This board is locked. Unlock it first.');
     const board = cloneTemplate(template, boardId, keepContent);
     board.x = Math.round(p.x - 55);
     board.y = Math.round(p.y - 50);
@@ -626,6 +629,7 @@ function cloneTemplate(template: ElementOf<'board'>, boardId: string, keepConten
     copies.push(copy);
   }
   addElements(copies, { select: false });
+  lockCopiesOf(copies);
   return copies.find((c) => c.id === idMap.get(template.id)) as ElementOf<'board'>;
 }
 
@@ -886,6 +890,12 @@ const SHORTCUT_SECTIONS: [string, [string, string][]][] = [
       ['[ / ]', 'Change pen size'],
       ['X', 'Change to previous colour'],
       ['Esc or Ctrl S', 'Save current drawing'],
+    ],
+  ],
+  [
+    'Locked boards',
+    [
+      ['Ctrl Shift L', 'Lock all boards now'],
     ],
   ],
   [

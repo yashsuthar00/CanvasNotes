@@ -269,16 +269,16 @@ await check('L10', 'Public links: anyone can view a published board and its imag
 await check('L11', "Board passwords are per account: Bob can't unlock or remove Alice's lock, and a lock hides only her board", async () => {
   const locked = `locked-${rand()}`;
   await ops(pageA, B, [{ op: 'put', el: board(locked, 'Alice locked') }, { op: 'put', el: note(`ln-${rand()}`, 'inside locked', locked) }]);
-  const set = await pageA.request.post(`${B}/api/board-lock`, { data: { id: locked, password: 'board-pass' } });
+  const set = await pageA.request.post(`${B}/api/board-lock`, { data: { id: locked, pin: '402817' } });
   assert(set.ok(), `lock: ${set.status()}`);
   const fresh = await newPage();
   await uiSignin(fresh, B, emailA, passA);
   await fresh.waitForSelector('.toolbar');
   const s = await state(fresh, B);
   assert(!JSON.stringify(s.body.elements).includes('inside locked'), 'locked contents visible in a new browser');
-  const bobTry = await pageB.request.post(`${B}/api/board-unlock`, { data: { id: locked, password: 'board-pass' } });
+  const bobTry = await pageB.request.post(`${B}/api/board-unlock`, { data: { id: locked, code: '402817' } });
   assert(bobTry.status() === 404, `Bob unlocking Alice's board: ${bobTry.status()}`);
-  const bobRemove = await pageB.request.post(`${B}/api/board-unlock-remove`, { data: { id: locked, password: 'board-pass' } });
+  const bobRemove = await pageB.request.post(`${B}/api/board-unlock-remove`, { data: { id: locked, code: '402817' } });
   const again = await state(fresh, B);
   assert(bobRemove.ok() && !JSON.stringify(again.body.elements).includes('inside locked'), "Bob's remove call affected Alice's lock");
 });

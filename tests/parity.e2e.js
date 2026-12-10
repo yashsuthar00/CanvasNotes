@@ -939,22 +939,22 @@ async (page) => {
     await page.keyboard.press('Escape');
     assert(/1 \//.test(hud), hud);
   });
-  await check('F9', 'Board password hides contents until unlocked', async () => {
+  await check('F9', 'A locked board hides its contents until unlocked with the PIN', async () => {
     await go(`#/b/${boardA.id}`);
     await wait(600);
     const target = (await api()).find((e) => e.id === boardA3.id);
-    await cardMenu(target.id, 'Password Protect');
-    const pw = page.locator('.dialog input[type=password]');
-    await pw.first().fill('pw-1234');
-    if ((await pw.count()) > 1) await pw.nth(1).fill('pw-1234');
+    await cardMenu(target.id, 'Lock Board');
+    const pin = page.locator('.dialog .pin-input');
+    await pin.nth(0).fill('402817');
+    await pin.nth(1).fill('402817');
     await page.keyboard.press('Enter');
-    await wait(600);
+    await page.waitForSelector('.dialog', { state: 'detached' });
     // Signed in (session cookie) but without this browser's unlock cookie.
     const sid = (await page.context().cookies(BASE)).find((c) => c.name === 'cn_sid');
     const anon = await (await fetch(`${BASE}/api/state`, { headers: { cookie: `cn_sid=${sid.value}` } })).json();
     assert(anon.elements.length > 0, 'state empty: session not accepted');
     assert(!anon.elements.some((e) => e.parentId === boardA3.id), 'contents leaked to a request without the unlock cookie');
-    const r = await page.request.post(`${BASE}/api/board-unlock-remove`, { data: { id: boardA3.id, password: 'pw-1234' } });
+    const r = await page.request.post(`${BASE}/api/board-unlock-remove`, { data: { id: boardA3.id, code: '402817' } });
     assert(r.ok(), 'could not remove');
   });
   await check('F10', 'Read-only public link', async () => {
