@@ -8,8 +8,9 @@ import { wordCount } from '../elements/MoreBodies';
 import { downloadText, htmlToMarkdown, htmlToWordDoc, printHtml, safeFileName } from '../markdown';
 import { htmlToText, pickFiles } from '../actions';
 import * as api from '../api';
-import { AiIdeasModal, BoardPasswordModal, AccountModal, PhoneSetupModal, CropModal, FileInfoModal, ImageSearchModal } from './MoreModals';
+import { AiIdeasModal, AccountModal, PhoneSetupModal, CropModal, FileInfoModal, ImageSearchModal } from './MoreModals';
 import { t } from '../i18n';
+import { BoardLockModal } from './Locks';
 import { RemindModal } from './Reminders';
 
 const close = () => setState({ modal: null });
@@ -36,8 +37,8 @@ export function ModalHost() {
       return <ImageSearchModal at={modal.at} />;
     case 'aiIdeas':
       return <AiIdeasModal at={modal.at} />;
-    case 'boardPassword':
-      return <BoardPasswordModal id={modal.id} mode={modal.mode} />;
+    case 'boardLock':
+      return <BoardLockModal key={modal.mode} id={modal.id} mode={modal.mode} />;
     case 'account':
       return <AccountModal />;
     case 'remind':

@@ -3075,7 +3075,8 @@ body {
   background: var(--panel);
 }
 .ai-prompt,
-.export-section input[type='password'] {
+.export-section input[type='password'],
+.export-section .secret-input {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -3141,6 +3142,91 @@ body {
 .lock-screen p {
   margin: 0 0 8px;
   color: var(--text-2);
+}
+/* While a locked board is open the toolbar has nothing to add to. */
+.board-locked .toolbar {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.lock-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+/* Roomier than the error line elsewhere, and above .lock-screen p. */
+.lock-form p.error-text {
+  margin: 0;
+  color: var(--danger, #cf3a50);
+}
+.lock-form button.primary[type='submit'] {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+.lock-form > input {
+  width: min(260px, 100%);
+}
+.lock-form .side-sub {
+  align-self: stretch;
+}
+.link-btn {
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 4px;
+}
+.pin-field {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.pin-field label {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.pin-boxes {
+  position: relative;
+  display: flex;
+  gap: 8px;
+}
+.pin-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: text;
+  font-size: 16px; /* smaller makes iPhones zoom in */
+}
+.pin-box {
+  width: 36px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+}
+.pin-box.full::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.pin-input:focus ~ .pin-box.next {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.secret-input {
+  -webkit-text-security: disc;
+}
+.lock-now-btn {
+  color: var(--accent);
 }
 .readonly-banner {
   background: var(--accent-soft);
@@ -3236,7 +3322,8 @@ body {
 }
 .account-section .row-input input,
 .account-section .notify-row input,
-.account-section input[type='password'] {
+.account-section input[type='password'],
+.account-section .secret-input {
   flex: 1;
   min-width: 0;
   width: 100%;
@@ -4380,7 +4467,8 @@ body {
 }
 @media (max-width: 360px) {
   /* The smallest phones keep the room for the board's name. */
-  .split-btn {
+  .split-btn,
+  .lock-now-btn {
     display: none;
   }
 }

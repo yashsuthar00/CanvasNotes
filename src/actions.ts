@@ -17,8 +17,10 @@ import {
   uid,
   dependents,
   withGroups,
+  isClosedBoard,
 } from './store';
 import { COLUMN_CHILD_TYPES, DEFAULT_WIDTH, type El, type ElementOf, type ElementType, type Rect } from './types';
+import { lockCopies } from './locks';
 import { allRects, contains, union, viewCenter } from './viewport';
 import { importSpreadsheet, isSpreadsheet } from './moreActions';
 import { nextHour, zone } from './reminders';
@@ -274,13 +276,18 @@ function withDependents(ids: string[]): El[] {
 
 // Deep-copies elements with fresh ids, remapping internal references.
 function cloneTree(source: El[], roots: Set<string>, boardId: string, dx: number, dy: number): El[] {
+  // What's in a locked board can't be copied, so a copy of it would be an empty board.
+  if (source.some((el) => isClosedBoard(el.id))) {
+    toast('This board is locked. Unlock it first.');
+    return [];
+  }
   const idMap = new Map(source.map((el) => [el.id, uid()]));
   // Copies of a group form a group of their own.
   const groupMap = new Map<string, string>();
   const groupOf = (g?: string | null) => (g ? (groupMap.get(g) ?? groupMap.set(g, uid()).get(g)!) : null);
   const now = Date.now();
   let z = maxZ(boardId);
-  return source.map((el) => {
+  const copies = source.map((el) => {
     const isRoot = roots.has(el.id);
     const copy = {
       ...structuredClone(el),
@@ -306,6 +313,19 @@ function cloneTree(source: El[], roots: Set<string>, boardId: string, dx: number
     }
     return copy;
   });
+  // A copy of a locked board is locked as well (once the copies are saved).
+  lockCopiesOf(copies);
+  return copies;
+}
+
+export function lockCopiesOf(copies: El[]) {
+  const locked = copies.filter((c) => c.type === 'board' && c.content.protected).map((c) => c.id);
+  if (locked.length) setTimeout(() => void lockCopies(locked));
+}
+
+// Cards copied from a board that has locked since can't be pasted any more.
+export function forgetCopied(ids: Set<string>) {
+  if (internalClipboard.some((el) => ids.has(el.id))) internalClipboard = [];
 }
 
 export function duplicate(ids = getState().selection) {
@@ -484,6 +504,11 @@ export function transferToBoard(ids: string[], targetBoardId: string, dx: number
       landed.push(...copies.filter((c) => c.parentId === targetBoardId && !c.columnId).map((c) => c.id));
     }
   }
+  if (isClosedBoard(targetBoardId)) {
+    toast('This board is locked. Unlock it first.');
+    return [];
+  }
+  if (!landed.length) return [];
   commit(changes);
   const board = targetBoardId === 'root' ? null : elements[targetBoardId];
   const title = board?.type === 'board' ? board.content.title || t('Untitled board') : t('Home');
@@ -694,7 +719,8 @@ export function duplicateLinkedBoard(aliasId: string) {
   if (!target) return;
   const source = withDependents([target.id]);
   const copies = cloneTree(source, new Set([target.id]), boardId, 0, 0);
-  const root = copies.find((c) => c.parentId === boardId && c.type === 'board')!;
+  const root = copies.find((c) => c.parentId === boardId && c.type === 'board');
+  if (!root) return;
   root.x = alias.x + 140;
   root.y = alias.y;
   addElements(copies, { select: false });

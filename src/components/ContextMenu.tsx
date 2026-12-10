@@ -48,6 +48,8 @@ import { uid } from '../store';
 import type { MediaOptions } from '../types';
 import { convertToTemplate, timeAgo } from './Panels';
 import { t } from '../i18n';
+import { startLocking } from './Locks';
+import { lockNow } from '../locks';
 
 export interface MenuState {
   x: number;
@@ -289,11 +291,15 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
           <Item onClick={() => convertToTemplate(single.id)}>{t('Convert to Template')}</Item>
           {single.content.protected ? (
             <>
-              {!single.content.unlocked && <Item onClick={() => setState({ modal: { kind: 'boardPassword', id: single.id, mode: 'unlock' } })}>{t('Unlock Board…')}</Item>}
-              <Item onClick={() => setState({ modal: { kind: 'boardPassword', id: single.id, mode: 'remove' } })}>{t('Remove Password…')}</Item>
+              {single.content.unlocked ? (
+                <Item onClick={() => void lockNow()}>{t('Lock Now')}</Item>
+              ) : (
+                <Item onClick={() => setState({ modal: { kind: 'boardLock', id: single.id, mode: 'unlock' } })}>{t('Unlock Board…')}</Item>
+              )}
+              <Item onClick={() => setState({ modal: { kind: 'boardLock', id: single.id, mode: 'remove' } })}>{t('Remove Lock…')}</Item>
             </>
           ) : (
-            <Item onClick={() => setState({ modal: { kind: 'boardPassword', id: single.id, mode: 'set' } })}>{t('Password Protect…')}</Item>
+            <Item onClick={() => startLocking(single.id)}>{getState().lockPin ? t('Lock Board') : t('Lock Board…')}</Item>
           )}
           {single.content.publicToken ? (
             <>

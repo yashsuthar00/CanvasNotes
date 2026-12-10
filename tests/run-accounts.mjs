@@ -269,16 +269,16 @@ await check('L10', 'Public links: anyone can view a published board and its imag
 await check('L11', "Board passwords are per account: Bob can't unlock or remove Alice's lock, and a lock hides only her board", async () => {
   const locked = `locked-${rand()}`;
   await ops(pageA, B, [{ op: 'put', el: board(locked, 'Alice locked') }, { op: 'put', el: note(`ln-${rand()}`, 'inside locked', locked) }]);
-  const set = await pageA.request.post(`${B}/api/board-lock`, { data: { id: locked, password: 'board-pass' } });
+  const set = await pageA.request.post(`${B}/api/board-lock`, { data: { id: locked, pin: '402817' } });
   assert(set.ok(), `lock: ${set.status()}`);
   const fresh = await newPage();
   await uiSignin(fresh, B, emailA, passA);
   await fresh.waitForSelector('.toolbar');
   const s = await state(fresh, B);
   assert(!JSON.stringify(s.body.elements).includes('inside locked'), 'locked contents visible in a new browser');
-  const bobTry = await pageB.request.post(`${B}/api/board-unlock`, { data: { id: locked, password: 'board-pass' } });
+  const bobTry = await pageB.request.post(`${B}/api/board-unlock`, { data: { id: locked, code: '402817' } });
   assert(bobTry.status() === 404, `Bob unlocking Alice's board: ${bobTry.status()}`);
-  const bobRemove = await pageB.request.post(`${B}/api/board-unlock-remove`, { data: { id: locked, password: 'board-pass' } });
+  const bobRemove = await pageB.request.post(`${B}/api/board-unlock-remove`, { data: { id: locked, code: '402817' } });
   const again = await state(fresh, B);
   assert(bobRemove.ok() && !JSON.stringify(again.body.elements).includes('inside locked'), "Bob's remove call affected Alice's lock");
 });
@@ -300,7 +300,7 @@ await check('L12', 'Two browsers on one account see the same boards', async () =
 await check('L13', 'Change password in the Account dialog: checks the current one, signs out other browsers, old password stops working', async () => {
   await openMenuItem(pageA, 'Account');
   await pageA.waitForSelector('.account-section');
-  const pw = pageA.locator('.account-section input[type="password"]');
+  const pw = pageA.locator('.account-section .secret-input:not(.danger-zone *), .account-section input[type="password"]');
   await pw.nth(0).fill('not-my-password');
   await pw.nth(1).fill('alice-new-pass-2');
   await pw.nth(2).fill('alice-new-pass-2');
@@ -437,7 +437,7 @@ await check('L21', 'Delete account: needs the password, removes everything, keep
   await pageB.request.post(`${B}/api/upload?name=same.png`, { data: shared, headers: { 'content-type': 'image/png' } });
   await ops(p, B, [{ op: 'put', el: note(`dn-${rand()}`, 'dave note') }]);
   await openMenuItem(p, 'Account');
-  const del = p.locator('.danger-zone input[type="password"]');
+  const del = p.locator('.danger-zone .secret-input');
   await del.fill('wrong-password');
   await p.locator('.danger-zone button[type="submit"]').click();
   await p.waitForSelector('.danger-zone .error-text');

@@ -14,6 +14,7 @@ import {
   useStore,
   selectExactly,
   setActivePane,
+  isClosedBoard,
 } from '../store';
 import { COLUMN_CHILD_TYPES, type El, type LineEnd, type Rect } from '../types';
 import {
@@ -45,6 +46,7 @@ import { ItemFrame } from './ItemFrame';
 import { LinesLayer, type LineDraft } from './LinesLayer';
 import { ContextMenu, type MenuState } from './ContextMenu';
 import { SelectionBar } from './SelectionBar';
+import { LockScreen } from './Locks';
 import { AreaPointers } from './AreaPointers';
 import { ElementBody } from '../elements/ElementBody';
 import { t } from '../i18n';
@@ -160,10 +162,7 @@ export function Canvas({ paneId = 'main', boardId }: { paneId?: string; boardId:
   });
   const [background, hideGrid] = appearance.split('|');
   const darkBackground = isDark(background);
-  const locked = useStore((s) => {
-    const b = s.elements[boardId];
-    return b?.type === 'board' && !!b.content.protected && !b.content.unlocked;
-  });
+  const locked = useStore((s) => isClosedBoard(boardId, s.elements));
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -890,16 +889,7 @@ export function Canvas({ paneId = 'main', boardId }: { paneId?: string; boardId:
         {loaded && topLevel.length === 0 && !locked && <EmptyBoardHint />}
         {active && topLevel.length > 0 && !locked && <AreaPointers boardId={boardId} ids={topLevel} />}
         {!locked && (!split || active) && <ModeSwitch hand={hand} />}
-        {locked && (
-          <div className="lock-screen" onPointerDown={(e) => e.stopPropagation()}>
-            <div className="lock-icon">🔒</div>
-            <h2>{t('This board is password protected')}</h2>
-            <p>{t('Enter password to view this board.')}</p>
-            <button className="primary" onClick={() => setState({ modal: { kind: 'boardPassword', id: boardId, mode: 'unlock' } })}>
-              {t('Unlock board')}
-            </button>
-          </div>
-        )}
+        {locked && <LockScreen id={boardId} active={active} />}
       </div>
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
       {!menu && active && <SelectionBar onMenu={setMenu} />}

@@ -147,7 +147,7 @@ single-user, self-hosted app
 | Trash: restore, delete, empty trash with confirmation | ✅ | | F6 |
 | Search (`appHeader.tools.boardSearch`): matches, sort by relevance / last modified / last viewed, labels, recently viewed | ✅ | "Shared with" filter doesn't apply | F7 |
 | Presentation mode | ✅ | Full screen, steps through cards, opens boards | F8 |
-| Board password protection | ✅ | Per-board passwords (hashed on the server; contents withheld until unlocked), on top of the app sign-in | F9 |
+| Board password protection | ✅ | One 6-digit PIN per account locks any board (hashed on the server; contents, files and exports withheld until unlocked; locks again when idle), on top of the app sign-in | F9, `test:locks` |
 
 ## Export (`appHeader.tools.export`)
 

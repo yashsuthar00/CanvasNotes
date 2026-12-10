@@ -255,6 +255,15 @@ export function startRecording(id: string) {
   void active.start();
 }
 
+// Ends the recording and waits until it is saved (or the time is up).
+export async function finishRecording(timeout: number) {
+  const id = active?.id;
+  if (!id) return;
+  active!.stop();
+  const end = Date.now() + timeout;
+  while (Date.now() < end && (active?.id === id || sessions.get(id)?.phase === 'saving')) await new Promise((r) => setTimeout(r, 50));
+}
+
 // The card being recorded right now.
 export const recordingId = () => active?.id ?? null;
 export const isWaitingForMic = (id: string) => sessions.get(id)?.phase === 'starting';
@@ -407,6 +416,8 @@ async function playFrom(id: string, content: VoiceContent, seconds?: number) {
     toast(t("Couldn't play this recording"));
   }
 }
+
+export const isPlaying = () => !!audio && !audio.paused && !audio.ended;
 
 export function togglePlay(id: string, content: VoiceContent) {
   if (!content.src || active) return;

@@ -5,6 +5,7 @@ import * as api from '../api';
 import { addAiIdeas, insertSearchImage, type ImageResult } from '../moreActions';
 import { formatSize } from '../elements/ElementBody';
 import { timeAgo } from './Panels';
+import { SecretInput } from './SecretInput';
 import { hour12, numLocale } from '../locale';
 import { t } from '../i18n';
 import { notifySettings, randomTopic, saveNotifySettings, validTopic } from '../reminders';
@@ -254,52 +255,6 @@ export function AiIdeasModal({ at }: { at?: { x: number; y: number } }) {
   );
 }
 
-// ---------------------------------------------------------------- board password
-
-export function BoardPasswordModal({ id, mode }: { id: string; mode: 'set' | 'unlock' | 'remove' }) {
-  const board = useElement(id) as ElementOf<'board'> | undefined;
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const title = mode === 'set' ? t('Password protect board') : mode === 'unlock' ? t('Unlock board') : t('Remove password');
-  const submit = async () => {
-    if (mode === 'set' && password !== confirm) return setError(t("The passwords don't match"));
-    setBusy(true);
-    setError(null);
-    try {
-      const url = mode === 'set' ? '/api/board-lock' : mode === 'unlock' ? '/api/board-unlock' : '/api/board-unlock-remove';
-      await api.postJson(url, { id, password });
-      close();
-      await load();
-      toast(mode === 'set' ? 'Board is now password protected' : mode === 'unlock' ? t('Board unlocked') : t('Password removed'));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog title={title}>
-      <div className="export-section">
-        <p className="side-sub">
-          {mode === 'set'
-            ? t('“{title}” and everything inside it will stay hidden until the password is entered. It locks again when the browser closes.', { title: board?.content.title || t('This board') })
-            : mode === 'unlock'
-              ? t('Enter password to view this board')
-              : t('Enter the current password to remove protection.')}
-        </p>
-        <input type="password" autoFocus placeholder={t('Password')} value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && mode !== 'set' && void submit()} />
-        {mode === 'set' && <input type="password" placeholder={t('Confirm password')} value={confirm} onChange={(e) => setConfirm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void submit()} />}
-        {error && <p className="error-text">{error}</p>}
-        <button className="primary" onClick={() => void submit()} disabled={busy || !password}>
-          {mode === 'set' ? t('Protect board') : mode === 'unlock' ? t('Unlock board') : t('Remove password')}
-        </button>
-      </div>
-    </Dialog>
-  );
-}
-
 // ---------------------------------------------------------------- account
 
 const MIN_PASSWORD = 8;
@@ -462,7 +417,7 @@ export function AccountModal() {
         >
           <h3>{t('Change password')}</h3>
           <input type="email" value={user?.email ?? ''} autoComplete="username" readOnly hidden />
-          <input type="password" placeholder={t('Current password')} autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <SecretInput label={t('Current password')} value={current} onChange={setCurrent} />
           <input type="password" placeholder={t('New password')} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
           <input type="password" placeholder={t('Confirm new password')} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           {errorFor('password')}
@@ -470,6 +425,14 @@ export function AccountModal() {
             {t('Change password')}
           </button>
         </form>
+        {getState().lockPin && (
+          <div className="export-section account-section">
+            <h3>{t('Locked boards')}</h3>
+            <p className="side-sub">{t('One PIN opens all your locked boards.')}</p>
+            <button onClick={() => setState({ modal: { kind: 'boardLock', mode: 'change' } })}>{t('Change PIN')}</button>
+            <button onClick={() => setState({ modal: { kind: 'boardLock', mode: 'forgot' } })}>{t('Forgot PIN?')}</button>
+          </div>
+        )}
         <PhoneReminders />
         <div className="export-section account-section">
           <button onClick={() => void api.logout()}>{t('Sign out')}</button>
@@ -483,7 +446,7 @@ export function AccountModal() {
         >
           <h3>{t('Delete account')}</h3>
           <p className="side-sub">{t('This permanently deletes your account, every board and card in it, and your uploaded files. It cannot be undone.')}</p>
-          <input type="password" placeholder={t('Enter your password to confirm')} autoComplete="current-password" value={deletePassword} onChange={(e) => setDeletePassword(e.target.value)} />
+          <SecretInput label={t('Enter your password to confirm')} value={deletePassword} onChange={setDeletePassword} />
           {errorFor('delete')}
           <button className="danger-btn" type="submit" disabled={busy === 'delete' || !deletePassword}>
             {t('Delete my account')}

@@ -1,49 +1,74 @@
-// Board-level features that need the server's authority: password-protected
-// boards (contents are withheld until unlocked) and read-only public links.
+// Board-level features that need the server's authority: locked boards
+// (contents are withheld until unlocked) and read-only public links.
 // Everything is per account: `userId` is the signed-in user (or, for a public
 // link, the board's owner).
+//
+// One 6-digit PIN per account locks any number of boards. Boards locked before
+// PINs existed keep their own password. Unlocking hands this browser a signed
+// cookie that runs out by itself a few minutes after the last activity.
 import crypto from 'node:crypto';
+import { cookieOf, rateLimiter } from './accounts.mjs';
 
 const UNLOCK_COOKIE = 'cn_unlocked';
+// The app locks after 5 minutes without activity; it reports activity at most
+// once a minute, so the server allows a little longer before it locks too.
+const UNLOCK_MS = 7 * 60_000;
+// What the server adds to a locked board for the app; never stored.
+const FLAGS = ['protected', 'unlocked', 'lock'];
 
-function cookieValue(req, name) {
-  for (const part of (req.headers.cookie || '').split(';')) {
-    const [k, ...v] = part.trim().split('=');
-    if (k === name) return decodeURIComponent(v.join('='));
-  }
-  return '';
+const fail = (status, error) => ({ status, body: { error } });
+const FILE_RE = /\/files\/([0-9a-f]{16,64}(?:\.[a-z0-9]{1,8})?)/g;
+
+// null when the PIN is fine, otherwise what's wrong with it.
+function pinProblem(pin) {
+  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) return 'Use 6 digits for the PIN.';
+  const steps = new Set([...pin].slice(1).map((d, i) => Number(d) - Number(pin[i])));
+  return steps.size === 1 && [0, 1, -1].includes([...steps][0]) ? 'That PIN is too easy to guess.' : null;
 }
 
-export function createBoards({ store, secret }) {
-  const attempts = new Map();
-  const sign = (id, lock) => crypto.createHmac('sha256', secret).update(`${id}:${lock.hash}`).digest('base64url').slice(0, 22);
-  const hashPassword = (password, salt) => crypto.scryptSync(String(password), salt, 32).toString('hex');
-
-  const verify = (lock, password) => {
-    const given = Buffer.from(hashPassword(password, lock.salt), 'hex');
-    const stored = Buffer.from(lock.hash, 'hex');
-    return given.length === stored.length && crypto.timingSafeEqual(given, stored);
+export function createBoards({ store, secret, unlockMs = UNLOCK_MS }) {
+  const wrongCodes = rateLimiter(5, 15 * 60 * 1000); // per account
+  const hashCode = (code, salt) => crypto.scryptSync(String(code), salt, 32).toString('hex');
+  const newHash = (code) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    return [salt, hashCode(code, salt)];
   };
+  const matches = (stored, code) => {
+    const a = Buffer.from(hashCode(code, stored.salt), 'hex');
+    const b = Buffer.from(stored.hash, 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+  const isPin = (lock) => !lock.hash;
 
-  // Board ids this browser has unlocked (a session cookie of signed ids).
-  const unlockedFor = (req, locks) => {
-    const ids = new Set();
-    for (const entry of cookieValue(req, UNLOCK_COOKIE).split(',')) {
-      const [id, sig] = entry.split('.');
-      const lock = id && locks.get(id);
-      if (lock && sig === sign(id, lock)) ids.add(id);
+  // ----- the unlock cookie: "<key>.<expires>.<signature>" for the PIN (key "pin")
+  // and for each board with its own password (key = board id).
+  const sign = (userId, key, exp, hash) => crypto.createHmac('sha256', secret).update(JSON.stringify([userId, key, exp, hash])).digest('base64url');
+  const hashOf = (userId, key, locks) => (key === 'pin' ? store.lockPin(userId)?.hash : locks.get(key)?.hash);
+
+  function openKeys(req, userId, locks) {
+    const keys = new Set();
+    let raw = '';
+    try {
+      raw = decodeURIComponent(cookieOf(req, UNLOCK_COOKIE));
+    } catch {}
+    for (const entry of raw.slice(0, 8000).split(',')) {
+      const m = /^([\w-]+)\.(\d{1,16})\.([\w-]{43})$/.exec(entry);
+      if (!m || Number(m[2]) <= Date.now()) continue;
+      const hash = hashOf(userId, m[1], locks);
+      if (hash && crypto.timingSafeEqual(Buffer.from(m[3]), Buffer.from(sign(userId, m[1], Number(m[2]), hash)))) keys.add(m[1]);
     }
-    return ids;
-  };
+    return keys;
+  }
 
-  const unlockCookie = (req, locks, addId) => {
-    const ids = unlockedFor(req, locks);
-    if (addId) ids.add(addId);
-    const value = [...ids].filter((id) => locks.has(id)).map((id) => `${id}.${sign(id, locks.get(id))}`).join(',');
-    // No Max-Age: protected boards lock again when the browser closes, like Milanote.
+  function unlockCookie(req, userId, keys) {
     const secure = req.headers['x-forwarded-proto'] === 'https' || req.socket.encrypted ? '; Secure' : '';
-    return `${UNLOCK_COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax${secure}`;
-  };
+    const attrs = `Path=/; HttpOnly; SameSite=Lax${secure}`;
+    const locks = store.locks(userId);
+    const exp = Date.now() + unlockMs;
+    const value = [...keys].filter((k) => hashOf(userId, k, locks)).map((k) => `${k}.${exp}.${sign(userId, k, exp, hashOf(userId, k, locks))}`).join(',');
+    // No Max-Age: boards also lock again when the browser closes.
+    return { 'set-cookie': value ? `${UNLOCK_COOKIE}=${encodeURIComponent(value)}; ${attrs}` : `${UNLOCK_COOKIE}=; Max-Age=0; ${attrs}` };
+  }
 
   // Everything below a set of boards (sub-boards included).
   const descendants = (elements, roots) => {
@@ -65,67 +90,185 @@ export function createBoards({ store, secret }) {
     return out;
   };
 
+  // What this request may see. `closed`: locked boards it hasn't unlocked; `hidden`: everything inside them.
+  function access(req, userId, elements) {
+    const locks = store.locks(userId);
+    if (!locks.size) return { locks, closed: new Set(), hidden: new Set(), open: new Set() };
+    const keys = openKeys(req, userId, locks);
+    const open = new Set([...locks].filter(([id, lock]) => keys.has(isPin(lock) ? 'pin' : id)).map(([id]) => id));
+    const closed = new Set([...locks.keys()].filter((id) => !open.has(id)));
+    return { locks, open, closed, hidden: closed.size ? descendants(elements ?? store.all(userId), closed) : new Set() };
+  }
+
+  // Locked means nothing goes in or out: no changing or deleting what's inside,
+  // no adding to it, and no deleting the board itself. (Its card can still be
+  // moved, renamed or put in the Trash.)
+  const mayPut = ({ closed, hidden }, el) => !hidden.has(el?.id) && !hidden.has(el?.parentId) && !closed.has(el?.parentId);
+  const mayDelete = ({ closed, hidden }, id) => !hidden.has(id) && !closed.has(id);
+
+  // Checks a PIN or password, counting the wrong ones. Returns a failed reply, or null.
+  function checkCode(userId, stored, code) {
+    if (wrongCodes.blocked(userId)) return fail(429, 'Too many attempts. Try again in 15 minutes.');
+    if (stored && typeof code === 'string' && code.length <= 200 && matches(stored, code)) {
+      wrongCodes.reset(userId);
+      return null;
+    }
+    wrongCodes.hit(userId);
+    return fail(401, 'That code is incorrect.');
+  }
+  const codeOf = (userId, lock) => (isPin(lock) ? store.lockPin(userId) : lock);
+
+  const fileNames = (elements) => {
+    const names = new Set();
+    for (const el of elements) for (const m of JSON.stringify(el).matchAll(FILE_RE)) names.add(m[1]);
+    return names;
+  };
+  const lockedFiles = new Map(); // userId → the last answer, until something is saved or (un)locked
+
   let filesCache = { version: -1, files: new Set() };
 
-  // Wrong board passwords, counted per account.
-  const limited = (req, userId) => {
-    const now = Date.now();
-    const recent = (attempts.get(userId) || []).filter((t) => now - t < 15 * 60 * 1000);
-    attempts.set(userId, recent);
-    return { blocked: recent.length >= 10, fail: () => recent.push(now) };
-  };
-
   return {
-    // The elements this request may see, with protected boards marked.
-    visible(req, userId, elements = store.all(userId)) {
-      const locks = store.locks(userId);
-      if (locks.size === 0) return elements;
-      const unlocked = unlockedFor(req, locks);
-      const lockedRoots = [...locks.keys()].filter((id) => !unlocked.has(id));
-      const hidden = descendants(elements, lockedRoots);
+    // The elements this request may see, with locked boards marked.
+    visible(req, userId) {
+      const elements = store.all(userId);
+      const { locks, open, hidden } = access(req, userId, elements);
       return elements
         .filter((el) => !hidden.has(el.id))
-        .map((el) => (locks.has(el.id) ? { ...el, content: { ...el.content, protected: true, unlocked: unlocked.has(el.id) } } : el));
+        .map((el) => {
+          if (el.type !== 'board') return el;
+          const content = { ...el.content };
+          for (const f of FLAGS) delete content[f];
+          const lock = locks.get(el.id);
+          return { ...el, content: lock ? { ...content, protected: true, unlocked: open.has(el.id), lock: isPin(lock) ? 'pin' : 'password' } : content };
+        });
     },
 
-    // POST /api/board-lock { id, password } — add or change a board's password.
-    lock(req, userId, { id, password } = {}) {
-      if (!id || typeof id !== 'string' || typeof password !== 'string' || password.length < 1) return { status: 400, body: { error: 'Board and password required' } };
-      const locks = store.locks(userId);
-      if (locks.has(id) && !unlockedFor(req, locks).has(id)) return { status: 403, body: { error: 'Unlock the board first' } };
-      const salt = crypto.randomBytes(16).toString('hex');
-      store.setLock(userId, id, salt, hashPassword(password, salt));
-      const after = store.locks(userId);
-      return { status: 200, body: { ok: true }, headers: { 'set-cookie': unlockCookie(req, after, id) } };
+    hasPin: (userId) => !!store.lockPin(userId),
+    lockedCount: (req, userId) => access(req, userId, []).closed.size,
+
+    // Splits changes into the ones this request may make and the ids it may not touch.
+    permitted(req, userId, ops) {
+      const a = access(req, userId);
+      if (!a.closed.size) return { ops, refused: [] };
+      const ok = (op) => (op?.op === 'put' ? mayPut(a, op.el) : op?.op === 'del' ? mayDelete(a, op.id) : true);
+      return { ops: ops.filter(ok), refused: ops.filter((op) => !ok(op)).map((op) => op.el?.id ?? op.id) };
     },
 
-    // POST /api/board-unlock { id, password }
-    unlock(req, userId, { id, password } = {}) {
-      const rate = limited(req, userId);
-      if (rate.blocked) return { status: 429, body: { error: 'Too many attempts. Try again in a few minutes.' } };
+    // How an uploaded file may be served: 'blocked' when only locked boards use it,
+    // 'sensitive' when a locked board uses it but this request may see it.
+    fileAccess(req, userId, name) {
       const locks = store.locks(userId);
-      const lock = locks.get(id);
-      if (!lock) return { status: 404, body: { error: 'This board has no password' } };
-      if (!verify(lock, password)) {
-        rate.fail();
-        return { status: 401, body: { error: 'The password is incorrect' } };
+      if (!locks.size) return 'ok';
+      const { closed } = access(req, userId, []);
+      const key = [...closed].sort().join();
+      let cached = lockedFiles.get(userId);
+      if (cached?.version !== store.version || cached.key !== key) {
+        const elements = store.all(userId);
+        const hidden = descendants(elements, closed);
+        const inside = descendants(elements, locks.keys());
+        cached = {
+          version: store.version,
+          key,
+          hidden: fileNames(elements.filter((el) => hidden.has(el.id))),
+          seen: fileNames(elements.filter((el) => !hidden.has(el.id))),
+          inside: fileNames(elements.filter((el) => inside.has(el.id))),
+        };
+        lockedFiles.set(userId, cached);
       }
-      return { status: 200, body: { ok: true }, headers: { 'set-cookie': unlockCookie(req, locks, id) } };
+      if (cached.hidden.has(name) && !cached.seen.has(name)) return 'blocked';
+      return cached.inside.has(name) ? 'sensitive' : 'ok';
     },
 
-    // POST /api/board-unlock-remove { id, password } — remove protection.
-    removeLock(req, userId, { id, password } = {}) {
-      const rate = limited(req, userId);
-      if (rate.blocked) return { status: 429, body: { error: 'Too many attempts. Try again in a few minutes.' } };
+    // The locked board a card is in, if any (for phone notifications, which nobody unlocked).
+    lockAround(userId, parentId) {
+      const locks = store.locks(userId);
+      if (!locks.size) return null;
+      const seen = new Set();
+      for (let id = parentId; id && !seen.has(id); ) {
+        seen.add(id);
+        const el = store.element(userId, id);
+        if (locks.has(id)) return el ?? { id };
+        id = el?.parentId;
+      }
+      return null;
+    },
+
+    // POST /api/board-lock { id, pin?, keepOpen? } — lock a board with the account's PIN;
+    // the first lock also sets that PIN. Everything locks right away unless keepOpen.
+    lock(req, userId, { id, pin, keepOpen } = {}) {
+      const board = typeof id === 'string' && id !== 'root' ? store.element(userId, id) : null;
+      if (board?.type !== 'board') return fail(404, 'This board does not exist');
+      const a = access(req, userId);
+      if (a.hidden.has(id) || a.closed.has(id)) return fail(403, 'Unlock the board first');
+      if (!store.lockPin(userId)) {
+        const problem = pinProblem(pin);
+        if (problem) return fail(400, problem);
+        store.setLockPin(userId, ...newHash(pin));
+      }
+      store.setLock(userId, id, '', '');
+      const keys = keepOpen === true ? openKeys(req, userId, store.locks(userId)) : new Set();
+      // Pictures seen before locking may still sit in the browser's cache.
+      return { status: 200, body: { ok: true }, headers: { ...unlockCookie(req, userId, keys), 'clear-site-data': '"cache"' } };
+    },
+
+    // POST /api/board-unlock { id, code } — the PIN opens every board locked with it.
+    unlock(req, userId, { id, code } = {}) {
       const locks = store.locks(userId);
       const lock = locks.get(id);
+      if (!lock) return fail(404, 'This board is not locked');
+      const wrong = checkCode(userId, codeOf(userId, lock), code);
+      if (wrong) return wrong;
+      const keys = openKeys(req, userId, locks).add(isPin(lock) ? 'pin' : id);
+      return { status: 200, body: { ok: true }, headers: unlockCookie(req, userId, keys) };
+    },
+
+    // POST /api/board-unlock-remove { id, code } — the board is no longer locked.
+    removeLock(req, userId, { id, code } = {}) {
+      const a = access(req, userId);
+      const lock = a.locks.get(id);
       if (!lock) return { status: 200, body: { ok: true } };
-      if (!verify(lock, password)) {
-        rate.fail();
-        return { status: 401, body: { error: 'The password is incorrect' } };
-      }
+      if (a.hidden.has(id)) return fail(403, 'Unlock the board first');
+      const wrong = checkCode(userId, codeOf(userId, lock), code);
+      if (wrong) return wrong;
       store.removeLock(userId, id);
       return { status: 200, body: { ok: true } };
+    },
+
+    // POST /api/boards-lock — lock everything again in this browser.
+    lockNow: (req, userId) => ({ status: 200, body: { ok: true }, headers: unlockCookie(req, userId, new Set()) }),
+
+    // POST /api/boards-touch — someone is still working here: stay unlocked.
+    touch(req, userId) {
+      const keys = openKeys(req, userId, store.locks(userId));
+      return { status: 200, body: { ok: true, unlocked: keys.size > 0 }, headers: unlockCookie(req, userId, keys) };
+    },
+
+    checkPin: (userId, code) => checkCode(userId, store.lockPin(userId), code),
+
+    // POST /api/lock-pin { current, next }
+    changePin(req, userId, { current, next } = {}) {
+      const problem = pinProblem(next);
+      if (problem) return fail(400, problem);
+      const stored = store.lockPin(userId);
+      if (!stored) return fail(404, 'There is no PIN yet');
+      const wrong = checkCode(userId, stored, current);
+      if (wrong) return wrong;
+      const keys = openKeys(req, userId, store.locks(userId));
+      store.setLockPin(userId, ...newHash(next));
+      return { status: 200, body: { ok: true }, headers: unlockCookie(req, userId, keys) };
+    },
+
+    // POST /api/lock-pin-reset { password, pin, id? } — forgot it. The caller has checked the
+    // account password. A board that had its own password moves to the PIN.
+    checkNewPin: (pin) => {
+      const problem = pinProblem(pin);
+      return problem && fail(400, problem);
+    },
+    resetPin(req, userId, { pin, id } = {}) {
+      const keys = openKeys(req, userId, store.locks(userId)).add('pin');
+      store.setLockPin(userId, ...newHash(pin));
+      if (typeof id === 'string' && store.locks(userId).has(id)) store.setLock(userId, id, '', '');
+      return { status: 200, body: { ok: true }, headers: unlockCookie(req, userId, keys) };
     },
 
     // GET /api/public/:token — a published board, read-only, without signing in.

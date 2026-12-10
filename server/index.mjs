@@ -107,7 +107,7 @@ const legacyFiles = () =>
     return stat.isFile() ? [{ name, size: stat.size }] : [];
   });
 const accounts = createAccounts(store, { signups: SIGNUPS, inviteCode: INVITE_CODE, trustProxy: TRUST_PROXY, legacyFiles });
-const boards = createBoards({ store, secret: installSecret(DATA_DIR) });
+const boards = createBoards({ store, secret: installSecret(DATA_DIR), unlockMs: Number(process.env.CANVASNOTES_UNLOCK_MS) || undefined });
 const sweeper = createFileSweeper({ store, filesDir: FILES_DIR, graceMs: FILE_GRACE_MS, log: (m) => console.log(m) });
 // Finishes deletions whose grace period has passed (and catches anything a change-triggered sweep missed).
 setInterval(() => {
@@ -118,7 +118,7 @@ setInterval(() => {
   }
 }, Math.max(1000, Math.min(5 * 60_000, FILE_GRACE_MS))).unref();
 // Phone notifications for reminders (CANVASNOTES_NTFY_URL for your own ntfy server).
-const reminders = createReminders({ store, ntfyUrl: process.env.CANVASNOTES_NTFY_URL || 'https://ntfy.sh', tickMs: Number(process.env.CANVASNOTES_REMINDER_TICK_MS) || 30_000, log: (m) => console.log(m) });
+const reminders = createReminders({ store, lockAround: boards.lockAround, ntfyUrl: process.env.CANVASNOTES_NTFY_URL || 'https://ntfy.sh', tickMs: Number(process.env.CANVASNOTES_REMINDER_TICK_MS) || 30_000, log: (m) => console.log(m) });
 reminders.start();
 // Calls that cost money or make the server fetch the web, per account.
 const ideasLimit = rateLimiter(30, 60 * 60 * 1000);
@@ -220,7 +220,7 @@ async function handleApi(req, res, url, user) {
   const route = `${req.method} ${url.pathname}`;
   switch (route) {
     case 'GET /api/state':
-      return send(res, 200, { elements: boards.visible(req, user.id), auth: true, user, storage: { used: store.usedBytes(user.id), quota: QUOTA_BYTES } });
+      return send(res, 200, { elements: boards.visible(req, user.id), auth: true, user, lockPin: boards.hasPin(user.id), storage: { used: store.usedBytes(user.id), quota: QUOTA_BYTES } });
     case 'POST /api/account/profile':
       return reply(res, accounts.updateProfile(user, await readJson(req)));
     case 'POST /api/account/password':
@@ -233,9 +233,10 @@ async function handleApi(req, res, url, user) {
     case 'POST /api/ops': {
       const { ops } = await readJson(req);
       if (!Array.isArray(ops)) return send(res, 400, { error: 'ops must be an array' });
-      store.apply(user.id, ops);
+      const { ops: allowed, refused } = boards.permitted(req, user.id, ops);
+      store.apply(user.id, allowed);
       sweeper.soon(user.id);
-      return send(res, 200, { ok: true, applied: ops.length });
+      return send(res, 200, { ok: true, applied: allowed.length, ...(refused.length ? { refused } : {}) });
     }
     case 'POST /api/upload': {
       const name = (url.searchParams.get('name') || 'file').slice(0, 200);
@@ -273,24 +274,46 @@ async function handleApi(req, res, url, user) {
       const result = boards[fn](req, user.id, body);
       return send(res, result.status, result.body, result.headers);
     }
+    case 'POST /api/boards-lock':
+      return reply(res, boards.lockNow(req, user.id));
+    case 'POST /api/boards-touch':
+      return reply(res, boards.touch(req, user.id));
+    case 'POST /api/lock-pin':
+      return reply(res, boards.changePin(req, user.id, await readJson(req)));
+    // First step of changing or resetting the PIN: is the current PIN, or the account password, right?
+    case 'POST /api/lock-pin-check': {
+      const body = await readJson(req);
+      const refused = typeof body?.password === 'string' ? await accounts.checkPassword(user, body.password) : boards.checkPin(user.id, body?.current);
+      return reply(res, refused || { status: 200, body: { ok: true } });
+    }
+    case 'POST /api/lock-pin-reset': {
+      const body = await readJson(req);
+      const refused = boards.checkNewPin(body?.pin) || (await accounts.checkPassword(user, body.password));
+      return reply(res, refused || boards.resetPin(req, user.id, body));
+    }
     case 'GET /api/unfurl': {
       limit(fetchLimit, user);
       const target = url.searchParams.get('url') || '';
       return send(res, 200, await unfurl(target));
     }
-    case 'GET /api/export':
+    // Locked boards are left out until they're unlocked; the backup says how many.
+    case 'GET /api/export': {
+      const lockedLeftOut = boards.lockedCount(req, user.id);
       return send(
         res,
         200,
-        { app: 'canvasnotes', version: 1, exportedAt: new Date().toISOString(), elements: store.all(user.id) },
+        { app: 'canvasnotes', version: 1, exportedAt: new Date().toISOString(), ...(lockedLeftOut ? { lockedLeftOut } : {}), elements: boards.visible(req, user.id) },
         { 'content-disposition': `attachment; filename="canvasnotes-${new Date().toISOString().slice(0, 10)}.json"` },
       );
+    }
     case 'POST /api/import': {
       const { elements, mode } = await readJson(req);
       if (!Array.isArray(elements)) return send(res, 400, { error: 'elements must be an array' });
-      store.importAll(user.id, elements, mode === 'replace');
+      if (mode === 'replace' && boards.lockedCount(req, user.id)) return send(res, 403, { error: 'Unlock your locked boards before replacing everything.' });
+      const { ops: allowed } = boards.permitted(req, user.id, elements.map((el) => ({ op: 'put', el })));
+      store.importAll(user.id, allowed.map((op) => op.el), mode === 'replace');
       sweeper.soon(user.id);
-      return send(res, 200, { ok: true, imported: elements.length });
+      return send(res, 200, { ok: true, imported: allowed.length, skipped: elements.length - allowed.length });
     }
     default: {
       const zipMatch = req.method === 'GET' && url.pathname.match(/^\/api\/board-files\/([\w-]+)$/);
@@ -412,7 +435,10 @@ const server = http.createServer(async (req, res) => {
       const name = url.pathname.slice('/files/'.length);
       if (!(user && store.ownsUpload(user.id, decodeURIComponent(name))) && !boards.publishedFiles().has(url.pathname)) return send(res, 404, 'Not found');
       const file = safeJoin(FILES_DIR, name);
-      return file ? serveFile(res, file, { immutable: true, upload: true }) : send(res, 404, 'Not found');
+      // Files on locked boards open only while unlocked, and never stay in the browser's cache.
+      const access = user ? boards.fileAccess(req, user.id, decodeURIComponent(name)) : 'ok';
+      if (access === 'blocked' && !boards.publishedFiles().has(url.pathname)) return send(res, 403, 'Unlock the board first');
+      return file ? serveFile(res, file, { immutable: true, upload: true, headers: access === 'ok' ? {} : { 'cache-control': 'no-store' } }) : send(res, 404, 'Not found');
     }
     if (vite) return vite.middlewares(req, res, () => send(res, 404, 'Not found'));
     const file = url.pathname === '/' ? null : safeJoin(DIST_DIR, url.pathname);

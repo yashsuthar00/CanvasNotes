@@ -15,7 +15,7 @@ export type Modal =
   | { kind: 'fileInfo'; id: string }
   | { kind: 'imageSearch'; at?: { x: number; y: number; columnId?: string | null; index?: number } }
   | { kind: 'aiIdeas'; at?: { x: number; y: number } }
-  | { kind: 'boardPassword'; id: string; mode: 'set' | 'unlock' | 'remove' }
+  | { kind: 'boardLock'; id?: string; mode: 'set' | 'unlock' | 'remove' | 'change' | 'forgot' }
   | { kind: 'account' }
   | { kind: 'remind'; id: string }
   | { kind: 'phoneSetup' };
@@ -45,6 +45,8 @@ export interface State {
   authEnabled: boolean;
   user: api.User | null;
   storage: api.Storage | null;
+  // Whether the account has a PIN for locked boards.
+  lockPin: boolean;
   // Viewing a published board: nothing can be changed or saved.
   readOnly: boolean;
   publicRoot: string | null;
@@ -117,6 +119,7 @@ let state: State = {
   authEnabled: false,
   user: null,
   storage: null,
+  lockPin: false,
   readOnly: false,
   publicRoot: null,
   panes: [{ id: 'main', boardId: boardFromHash() }],
@@ -209,11 +212,18 @@ async function flush() {
   dirty.clear();
   flushing = true;
   try {
-    await api.applyOps(ops);
+    const refused = new Set(await api.applyOps(ops));
+    for (const op of ops) if (op.op === 'put' && refused.has(op.el.id)) held.set(op.el.id, op.el);
+    if (refused.size) onRefused();
     setState({ saveStatus: dirty.size ? 'saving' : 'saved' });
   } catch {
-    // Put back whatever was not superseded by newer edits, then retry.
-    for (const [id, kind] of sent) if (!dirty.has(id)) dirty.set(id, kind);
+    // Put back whatever was not superseded by newer edits, then retry. (Cards hidden by a lock meanwhile wait for the unlock.)
+    for (const op of ops) {
+      const id = op.op === 'put' ? op.el.id : op.id;
+      if (dirty.has(id)) continue;
+      if (op.op === 'put' && !state.elements[id]) held.set(id, op.el);
+      else dirty.set(id, sent.get(id)!);
+    }
     setState({ saveStatus: 'error' });
     flushTimer = setTimeout(flush, 3000);
   } finally {
@@ -222,7 +232,114 @@ async function flush() {
   if (dirty.size && !flushTimer) scheduleFlush(300);
 }
 
+// Sends what's waiting to be saved; false when it couldn't be within the time.
+export async function saveNow(timeout = 4000): Promise<boolean> {
+  const end = Date.now() + timeout;
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  while ((dirty.size || flushing) && Date.now() < end) {
+    if (flushing) {
+      await pause(30);
+      continue;
+    }
+    if (flushTimer) clearTimeout(flushTimer);
+    await Promise.race([flush(), pause(end - Date.now())]);
+    if (state.saveStatus === 'error') return false;
+  }
+  return !dirty.size && !flushing;
+}
+
+// ---------------------------------------------------------------- locked boards
+
+// Edits inside a board that locked before they were saved. They wait here, off
+// the screen, and are saved once the board is unlocked.
+const held = new Map<string, El | null>();
+let onRefused = () => {};
+export const setUnsavedHandler = (fn: () => void) => (onRefused = fn);
+
+// Where each pane was inside a locked board, to go back there after unlocking.
+const returnTo = new Map<string, { lock: string; boardId: string }>();
+
+export function isClosedBoard(id: string | null | undefined, elements = state.elements): boolean {
+  const b = id ? elements[id] : undefined;
+  return b?.type === 'board' && !!b.content.protected && !b.content.unlocked;
+}
+
+// Takes everything inside locked boards out of memory: cards, undo steps, unsaved edits (held back).
+export function hideLockedBoards(): Set<string> {
+  const elements = { ...state.elements };
+  const hidden = new Set<string>();
+  const lockOf = new Map<string, string>();
+  const roots = Object.values(elements).filter((el) => el.type === 'board' && el.content.protected);
+  for (const el of roots) {
+    elements[el.id] = { ...el, content: { ...el.content, unlocked: false } } as El;
+    for (const id of dependents(el.id)) {
+      hidden.add(id);
+      lockOf.set(id, el.id);
+    }
+  }
+  if (!roots.length) return hidden;
+  for (const id of hidden) {
+    if (dirty.has(id)) {
+      held.set(id, elements[id] ?? null);
+      dirty.delete(id);
+    }
+    delete elements[id];
+  }
+  const outermost = (id: string) => {
+    let lock = lockOf.get(id)!;
+    while (lockOf.has(lock)) lock = lockOf.get(lock)!;
+    return lock;
+  };
+  const panes = state.panes.map((p) => {
+    if (!p.boardId || !hidden.has(p.boardId)) return p;
+    const lock = outermost(p.boardId);
+    returnTo.set(p.id, { lock, boardId: p.boardId });
+    return { ...p, boardId: lock };
+  });
+  const touches = (side: HistoryEntry['before']) => Object.entries(side).some(([id, el]) => hidden.has(id) || (el && (hidden.has(el.parentId) || isClosedBoard(el.parentId, elements))));
+  for (const stack of [undoStack, redoStack]) stack.splice(0, stack.length, ...stack.filter((e) => !touches(e.before) && !touches(e.after)));
+  const boardId = panes.find((p) => p.id === state.activePane)?.boardId ?? state.boardId;
+  setState({ elements, panes, boardId, selection: [], editingId: null, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 });
+  syncHash();
+  return hidden;
+}
+
+// After loading: edits not saved yet stay, and held ones return once their board is open.
+function keepUnsaved(map: Record<string, El>) {
+  for (const [id, kind] of dirty) {
+    if (kind === 'del') delete map[id];
+    else if (state.elements[id]) map[id] = state.elements[id];
+  }
+  for (let again = true; again; ) {
+    again = false;
+    for (const [id, el] of held) {
+      const open = el ? (el.parentId in map || el.parentId === ROOT_ID) && !isClosedBoard(el.parentId, map) : id in map;
+      if (!open) continue;
+      held.delete(id);
+      if (el) map[id] = el;
+      else delete map[id];
+      dirty.set(id, el ? 'put' : 'del');
+      again = true;
+    }
+  }
+  if (dirty.size) scheduleFlush();
+}
+
+function goBackInside() {
+  if (!returnTo.size) return;
+  let panes = state.panes;
+  for (const [id, { lock, boardId }] of returnTo) {
+    if (isClosedBoard(lock)) continue;
+    returnTo.delete(id);
+    if (state.elements[boardId]) panes = panes.map((p) => (p.id === id && p.boardId === lock ? { ...p, boardId } : p));
+  }
+  if (panes === state.panes) return;
+  setState({ panes, boardId: panes.find((p) => p.id === state.activePane)?.boardId ?? state.boardId });
+  syncHash();
+}
+
 window.addEventListener('beforeunload', (e) => {
+  if (held.size) e.preventDefault();
   if (dirty.size === 0) return;
   const ok = navigator.sendBeacon('/api/ops', new Blob([JSON.stringify({ ops: pendingOps() })], { type: 'application/json' }));
   if (ok) dirty.clear();
@@ -231,14 +348,19 @@ window.addEventListener('beforeunload', (e) => {
 
 export async function load() {
   try {
-    const { elements, auth, user, storage } = await api.fetchState();
+    if (state.loaded) await saveNow();
+    const { elements, auth, user, storage, lockPin } = await api.fetchState();
     const map: Record<string, El> = {};
     for (const el of elements) map[el.id] = el;
-    setState({ elements: map, loaded: true, loadError: null, authEnabled: auth, user, storage });
-    restorePanes();
+    keepUnsaved(map);
+    setState({ elements: map, loaded: true, loadError: null, authEnabled: auth, user, storage, lockPin });
+    // Only once: after that this tab's own layout is the right one, not another tab's.
+    if (!panesRestored) restorePanes();
+    goBackInside();
     if (state.boardId !== ROOT_ID && !map[state.boardId]) navigate(ROOT_ID);
   } catch (err) {
-    setState({ loadError: err instanceof Error ? err.message : String(err) });
+    if (!state.loaded) setState({ loadError: err instanceof Error ? err.message : String(err) });
+    else toast("Couldn't reach the Canvas Notes server");
   }
 }
 
@@ -291,6 +413,12 @@ export interface CommitOptions {
 // Applies element changes (null deletes) as one undoable step.
 export function commit(changes: Record<string, El | null>, opts: CommitOptions = {}) {
   if (state.readOnly) return;
+  // Locked means nothing goes in, and the board itself can't be deleted for good.
+  for (const [id, el] of Object.entries(changes)) {
+    if (!isClosedBoard(el ? el.parentId : id)) continue;
+    toast('This board is locked. Unlock it first.');
+    return;
+  }
   changes = withSyncedCopies(changes);
   const ids = Object.keys(changes);
   if (ids.length === 0) return;

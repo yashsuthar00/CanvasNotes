@@ -22,7 +22,8 @@
     "test:voice": "node tests/run-voice.mjs",
     "test:group": "node tests/run-group.mjs",
     "test:reminders": "node tests/run-reminders.mjs",
-    "test:split": "node tests/run-split.mjs"
+    "test:split": "node tests/run-split.mjs",
+    "test:locks": "node tests/run-locks.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",

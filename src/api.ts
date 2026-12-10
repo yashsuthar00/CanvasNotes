@@ -32,10 +32,10 @@ export interface Storage {
   quota: number;
 }
 
-export async function fetchState(): Promise<{ elements: El[]; auth: boolean; user: User | null; storage: Storage | null }> {
-  const data = await json<{ elements: El[]; auth?: boolean; user?: User; storage?: Storage }>(await fetch('/api/state'));
+export async function fetchState(): Promise<{ elements: El[]; auth: boolean; user: User | null; storage: Storage | null; lockPin: boolean }> {
+  const data = await json<{ elements: El[]; auth?: boolean; user?: User; storage?: Storage; lockPin?: boolean }>(await fetch('/api/state'));
   currentUserId = data.user?.id ?? '';
-  return { elements: data.elements, auth: !!data.auth, user: data.user ?? null, storage: data.storage ?? null };
+  return { elements: data.elements, auth: !!data.auth, user: data.user ?? null, storage: data.storage ?? null, lockPin: !!data.lockPin };
 }
 
 export async function fetchPublic(token: string): Promise<{ board: string; elements: El[] }> {
@@ -54,8 +54,10 @@ export async function logout(): Promise<void> {
   location.reload();
 }
 
-export async function applyOps(ops: Op[]): Promise<void> {
-  await json(await fetch('/api/ops', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ops }) }));
+// Returns the ids the server wouldn't change because their board is locked.
+export async function applyOps(ops: Op[]): Promise<string[]> {
+  const { refused } = await json<{ refused?: string[] }>(await fetch('/api/ops', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ops }) }));
+  return refused ?? [];
 }
 
 export interface Uploaded {
@@ -65,7 +67,19 @@ export interface Uploaded {
   mime: string;
 }
 
+let uploads = 0;
+export const uploading = () => uploads > 0;
+
 export async function upload(file: File): Promise<Uploaded> {
+  uploads++;
+  try {
+    return await send(file);
+  } finally {
+    uploads--;
+  }
+}
+
+async function send(file: File): Promise<Uploaded> {
   const res = await fetch(`/api/upload?name=${encodeURIComponent(file.name || 'pasted')}`, {
     method: 'POST',
     headers: { 'content-type': file.type || 'application/octet-stream' },
@@ -87,6 +101,6 @@ export async function unfurl(url: string): Promise<Unfurled> {
   return json<Unfurled>(await fetch(`/api/unfurl?url=${encodeURIComponent(url)}`));
 }
 
-export async function importElements(elements: El[], mode: 'merge' | 'replace'): Promise<void> {
-  await json(await fetch('/api/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements, mode }) }));
+export async function importElements(elements: El[], mode: 'merge' | 'replace'): Promise<{ imported: number; skipped: number }> {
+  return postJson('/api/import', { elements, mode });
 }
