@@ -280,6 +280,12 @@ async function handleApi(req, res, url, user) {
       return reply(res, boards.touch(req, user.id));
     case 'POST /api/lock-pin':
       return reply(res, boards.changePin(req, user.id, await readJson(req)));
+    // First step of changing or resetting the PIN: is the current PIN, or the account password, right?
+    case 'POST /api/lock-pin-check': {
+      const body = await readJson(req);
+      const refused = typeof body?.password === 'string' ? await accounts.checkPassword(user, body.password) : boards.checkPin(user.id, body?.current);
+      return reply(res, refused || { status: 200, body: { ok: true } });
+    }
     case 'POST /api/lock-pin-reset': {
       const body = await readJson(req);
       const refused = boards.checkNewPin(body?.pin) || (await accounts.checkPassword(user, body.password));

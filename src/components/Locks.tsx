@@ -6,6 +6,7 @@ import { lockBoard, lockNow, opened, removeLock, unlockBoard, anyOpen } from '..
 import { getState, load, setState, toast, useElement, useStore } from '../store';
 import type { ElementOf } from '../types';
 import { Dialog } from './MoreModals';
+import { SecretInput } from './SecretInput';
 
 const LEN = 6;
 const close = () => setState({ modal: null });
@@ -75,7 +76,7 @@ function CodeForm({ id, action, button, autoFocus }: { id: string; action: (code
       {pin ? (
         <PinInput label={t('Enter your 6-digit PIN')} value={code} onChange={setCode} onDone={(v) => void submit(v)} autoFocus={autoFocus} disabled={busy} />
       ) : (
-        <input type="password" autoComplete="off" autoFocus={autoFocus} placeholder={t("This board's password")} value={code} onChange={(e) => setCode(e.target.value)} />
+        <SecretInput label={t("This board's password")} value={code} onChange={setCode} autoFocus={autoFocus} />
       )}
       {error && (
         <p className="error-text" role="alert">
@@ -140,62 +141,87 @@ function focusNextPin() {
 }
 
 // Choosing a PIN: the first lock, changing it, or a new one after forgetting it.
+// The last two first ask who you are, and only then for the new PIN.
 function NewPinModal({ id, mode, title }: { id?: string; mode: 'set' | 'change' | 'forgot'; title: string }) {
-  const [current, setCurrent] = useState('');
-  const [password, setPassword] = useState('');
+  const [verified, setVerified] = useState(mode === 'set');
+  const [secret, setSecret] = useState(''); // the current PIN, or the account password
   const [pin, setPin] = useState('');
   const [again, setAgain] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const ready = pin.length === LEN && again.length === LEN && (mode !== 'change' || current.length === LEN) && (mode !== 'forgot' || !!password);
-  const submit = async () => {
-    if (!ready || busy) return;
-    if (pin !== again) return setError(t("The PINs don't match"));
+  const proof = (value = secret) => (mode === 'change' ? { current: value } : { password: value });
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      if (mode === 'set') await lockBoard(id!, pin);
-      else if (mode === 'change') await api.postJson('/api/lock-pin', { current, next: pin });
-      else {
-        await api.postJson('/api/lock-pin-reset', { password, pin, id });
-        await opened();
-      }
-      close();
-      if (mode !== 'set') toast('PIN changed');
-      if (getState().loaded && mode === 'change') await load();
+      await fn();
     } catch (err) {
+      if (!verified) setSecret('');
       setError(t(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
   };
+  const verify = (value = secret) =>
+    run(async () => {
+      await api.postJson('/api/lock-pin-check', proof(value));
+      setVerified(true);
+    });
+  const save = () => {
+    if (pin !== again) {
+      setAgain('');
+      return setError(t("The PINs don't match"));
+    }
+    void run(async () => {
+      if (mode === 'set') await lockBoard(id!, pin);
+      else if (mode === 'change') {
+        await api.postJson('/api/lock-pin', { ...proof(), next: pin });
+        await load();
+      } else {
+        await api.postJson('/api/lock-pin-reset', { ...proof(), pin, id });
+        await opened();
+      }
+      close();
+      if (mode !== 'set') toast('PIN changed');
+    });
+  };
+  const ready = verified ? pin.length === LEN && again.length === LEN : mode === 'change' ? secret.length === LEN : !!secret;
   return (
-    <Dialog title={mode === 'set' ? 'Lock board' : mode === 'change' ? 'Change PIN' : 'New PIN'}>
+    <Dialog title={mode === 'set' ? 'Lock board' : !verified ? (mode === 'change' ? 'Change PIN' : 'Forgot PIN?') : 'New PIN'}>
       <form
         className="export-section lock-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void submit();
+          if (ready) verified ? save() : void verify();
         }}
       >
         <p className="side-sub">
           {mode === 'set'
             ? t('Choose a 6-digit PIN. It opens “{title}” and every other board you lock. Boards lock again after 5 minutes without activity.', { title })
-            : mode === 'change'
+            : verified
               ? t('The new PIN opens all your locked boards.')
-              : t('Enter your account password, then choose a new PIN for all your locked boards.')}
+              : mode === 'change'
+                ? t('First enter the PIN you use now.')
+                : t("First enter your account password, to check it's you.")}
         </p>
-        {mode === 'change' && <PinInput label={t('Current PIN')} value={current} onChange={setCurrent} onDone={focusNextPin} autoFocus />}
-        {mode === 'forgot' && <input type="password" autoComplete="off" autoFocus placeholder={t('Account password')} value={password} onChange={(e) => setPassword(e.target.value)} />}
-        <PinInput label={t('New PIN')} value={pin} onChange={setPin} onDone={focusNextPin} autoFocus={mode === 'set'} />
-        <PinInput label={t('New PIN again')} value={again} onChange={setAgain} />
+        {verified ? (
+          <>
+            <PinInput label={t('New PIN')} value={pin} onChange={setPin} onDone={focusNextPin} autoFocus />
+            <PinInput label={t('New PIN again')} value={again} onChange={setAgain} />
+          </>
+        ) : mode === 'change' ? (
+          <PinInput label={t('Current PIN')} value={secret} onChange={setSecret} onDone={(v) => void verify(v)} autoFocus disabled={busy} />
+        ) : (
+          <SecretInput label={t('Account password')} value={secret} onChange={setSecret} autoFocus />
+        )}
         {error && (
           <p className="error-text" role="alert">
             {error}
           </p>
         )}
         <button className="primary" type="submit" disabled={!ready || busy}>
-          {mode === 'set' ? t('Lock board') : t('Save')}
+          {mode === 'set' ? t('Lock board') : verified ? t('Save') : t('Continue')}
         </button>
       </form>
     </Dialog>

@@ -27,7 +27,7 @@ function pinProblem(pin) {
 }
 
 export function createBoards({ store, secret, unlockMs = UNLOCK_MS }) {
-  const wrongCodes = rateLimiter(10, 15 * 60 * 1000); // per account
+  const wrongCodes = rateLimiter(5, 15 * 60 * 1000); // per account
   const hashCode = (code, salt) => crypto.scryptSync(String(code), salt, 32).toString('hex');
   const newHash = (code) => {
     const salt = crypto.randomBytes(16).toString('hex');
@@ -108,8 +108,11 @@ export function createBoards({ store, secret, unlockMs = UNLOCK_MS }) {
 
   // Checks a PIN or password, counting the wrong ones. Returns a failed reply, or null.
   function checkCode(userId, stored, code) {
-    if (wrongCodes.blocked(userId)) return fail(429, 'Too many attempts. Try again in a few minutes.');
-    if (stored && typeof code === 'string' && code.length <= 200 && matches(stored, code)) return null;
+    if (wrongCodes.blocked(userId)) return fail(429, 'Too many attempts. Try again in 15 minutes.');
+    if (stored && typeof code === 'string' && code.length <= 200 && matches(stored, code)) {
+      wrongCodes.reset(userId);
+      return null;
+    }
     wrongCodes.hit(userId);
     return fail(401, 'That code is incorrect.');
   }
@@ -239,6 +242,8 @@ export function createBoards({ store, secret, unlockMs = UNLOCK_MS }) {
       const keys = openKeys(req, userId, store.locks(userId));
       return { status: 200, body: { ok: true, unlocked: keys.size > 0 }, headers: unlockCookie(req, userId, keys) };
     },
+
+    checkPin: (userId, code) => checkCode(userId, store.lockPin(userId), code),
 
     // POST /api/lock-pin { current, next }
     changePin(req, userId, { current, next } = {}) {

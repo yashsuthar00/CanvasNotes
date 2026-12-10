@@ -330,12 +330,37 @@ await check('LK14', 'Change the PIN; forget it and reset it with the account pas
   await open('#/b/vault');
   await lockedScreen();
   await p.click('.lock-screen .link-btn');
-  await p.fill('.dialog input[type=password]', PASS);
+  // Step one only asks who you are; the new PIN comes after the right password.
+  assert((await p.locator('.dialog .pin-input').count()) === 0, 'new PIN asked before the password was checked');
+  assert((await p.locator('.dialog input[type=password]').count()) === 0, 'a password field: the browser would fill it in');
+  await p.fill('.dialog .secret-input', 'wrong-password');
+  await p.click('.dialog .primary');
+  await p.waitForSelector('.dialog .error-text');
+  assert((await p.locator('.dialog .pin-input').count()) === 0, 'a wrong password got to the next step');
+  await shot(p, 'wrong account password');
+  await p.fill('.dialog .secret-input', PASS);
+  await p.click('.dialog .primary');
+  await p.waitForSelector('.dialog .pin-input');
   await p.locator('.dialog .pin-input').nth(0).fill(PIN);
   await p.locator('.dialog .pin-input').nth(1).fill(PIN);
   await shot(p, 'forgotten PIN');
   await p.click('.dialog .primary');
   await p.waitForSelector('[data-el="v1"]');
+  // Change PIN in Account: the current one first, too.
+  await p.click('[title="More"]');
+  await p.locator('.menu button', { hasText: 'Account' }).click();
+  await p.locator('.dialog button', { hasText: 'Change PIN' }).click();
+  const pins = p.locator('.dialog .pin-input');
+  await pins.fill('000001');
+  await p.waitForSelector('.dialog .error-text');
+  assert((await pins.count()) === 1, 'a wrong PIN got to the next step');
+  await pins.fill(PIN);
+  await p.waitForFunction(() => document.querySelectorAll('.dialog .pin-input').length === 2);
+  await pins.nth(0).fill('739154');
+  await pins.nth(1).fill('739154');
+  await p.click('.dialog .primary');
+  await p.waitForSelector('.dialog', { state: 'detached' });
+  assert((await post('/api/lock-pin', { current: '739154', next: PIN })).ok(), 'PIN not changed in Account');
 });
 
 await check('LK15', 'A board locked with its own password before PINs still opens with it, and can move to the PIN', async () => {
@@ -347,7 +372,7 @@ await check('LK15', 'A board locked with its own password before PINs still open
   await unlockAll();
   assert(!/DIARY-SECRET/.test(JSON.stringify((await all()).filter((e) => e.parentId === 'diary'))), 'the PIN opened it');
   await open('#/b/diary');
-  await p.fill('.lock-screen input[type=password]', 'old-password');
+  await p.fill('.lock-screen .secret-input', 'old-password');
   await shot(p, 'older board password');
   await p.keyboard.press('Enter');
   await p.waitForSelector('[data-el="d1"]');
@@ -382,6 +407,19 @@ await check('LK17', 'On a phone: the lock screen fits and Lock now is in the ⋯
   await p.click('[title="More"]');
   await p.locator('.menu button', { hasText: 'Lock Now' }).click();
   await lockedScreen();
+});
+
+await check('LK18', 'Five wrong tries in 15 minutes, for the PIN and for the account password, even all at once', async () => {
+  const guess = (url, data) => Promise.all(Array.from({ length: 12 }, () => post(url, data))).then((rs) => rs.map((r) => r.status()).sort().join());
+  const want = [...Array(5).fill(401), ...Array(7).fill(429)].join();
+  const pins = await guess('/api/board-unlock', { id: 'vault', code: '000001' });
+  assert(pins === want, `PIN: ${pins}`);
+  assert((await post('/api/board-unlock', { id: 'vault', code: PIN })).status() === 429, 'the right PIN during the wait');
+  const passwords = await guess('/api/lock-pin-check', { password: 'guess-guess' });
+  assert(passwords === want, `password: ${passwords}`);
+  assert((await post('/api/lock-pin-reset', { password: PASS, pin: PIN })).status() === 429, 'reset during the wait');
+  assert((await post('/api/account/password', { current: PASS, next: 'another-password' })).status() === 429, 'change password is a way around');
+  fact('12 guesses at once → 5 checked, 7 refused');
 });
 
 ntfy.close();

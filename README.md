@@ -211,7 +211,8 @@ Right-click anything for its menu. `?` lists every shortcut.
   the browser: not in search, backups or files, and phone reminders only say "Reminder
   on a locked board". Boards lock again after 5 minutes without activity, when the
   browser closes, or at once with **Ctrl Shift L** (or the open padlock in the top bar).
-  *Forgot PIN?* resets it with your account password. A board locked with its own password
+  *Forgot PIN?* resets it with your account password (5 wrong tries, then a 15-minute wait;
+  the same for the PIN). A board locked with its own password
   in an older version keeps it. The lock stops someone at your signed-in browser;
   notes are not encrypted on the server's disk.
 - **Share read-only**: right-click a board → *Publish Read-only Link*. Anyone with the link can view it without signing in. *Unpublish* turns it off.
@@ -277,7 +278,7 @@ on a phone, dropping into a board card, a trashed board's pane going Home
 the lock screen, locking by button, by itself and across tabs, that nothing inside
 leaks or can be changed while locked (export, files, ZIP, import, search, undo,
 reminders, forged cookies), and that no edit is lost when a board locks
-(17 checks, about 35 seconds).
+(18 checks, about 35 seconds).
 
 These ten start their own servers (ports 5192–5220), so nothing needs to be
 running. With `EVIDENCE_DIR=<folder>` they also keep screenshots and a JSON

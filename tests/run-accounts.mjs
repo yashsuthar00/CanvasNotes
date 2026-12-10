@@ -300,7 +300,7 @@ await check('L12', 'Two browsers on one account see the same boards', async () =
 await check('L13', 'Change password in the Account dialog: checks the current one, signs out other browsers, old password stops working', async () => {
   await openMenuItem(pageA, 'Account');
   await pageA.waitForSelector('.account-section');
-  const pw = pageA.locator('.account-section input[type="password"]');
+  const pw = pageA.locator('.account-section .secret-input:not(.danger-zone *), .account-section input[type="password"]');
   await pw.nth(0).fill('not-my-password');
   await pw.nth(1).fill('alice-new-pass-2');
   await pw.nth(2).fill('alice-new-pass-2');
@@ -437,7 +437,7 @@ await check('L21', 'Delete account: needs the password, removes everything, keep
   await pageB.request.post(`${B}/api/upload?name=same.png`, { data: shared, headers: { 'content-type': 'image/png' } });
   await ops(p, B, [{ op: 'put', el: note(`dn-${rand()}`, 'dave note') }]);
   await openMenuItem(p, 'Account');
-  const del = p.locator('.danger-zone input[type="password"]');
+  const del = p.locator('.danger-zone .secret-input');
   await del.fill('wrong-password');
   await p.locator('.danger-zone button[type="submit"]').click();
   await p.waitForSelector('.danger-zone .error-text');

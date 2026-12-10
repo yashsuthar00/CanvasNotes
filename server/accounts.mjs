@@ -86,7 +86,16 @@ export function createAccounts(store, options = {}) {
   const loginByIp = rateLimiter(10, 15 * 60 * 1000);
   const loginByEmail = rateLimiter(10, 15 * 60 * 1000);
   const signupByIp = rateLimiter(10, 60 * 60 * 1000);
-  const sensitive = rateLimiter(10, 15 * 60 * 1000); // password checks while signed in
+  // The account password asked again while signed in (change password, reset the PIN, delete
+  // the account): 5 wrong tries in 15 minutes, all together.
+  const sensitive = rateLimiter(5, 15 * 60 * 1000);
+  async function checkPassword(user, password, wrong = 'Your password is incorrect.') {
+    if (sensitive.blocked(user.id)) return fail(429, 'Too many attempts. Try again in 15 minutes.');
+    sensitive.hit(user.id); // counted first, so many guesses at once can't slip past the limit
+    if (!(await passwordMatches(store.userById(user.id), password ?? ''))) return fail(401, wrong);
+    sensitive.reset(user.id);
+    return null;
+  }
 
   const clientIp = (req) =>
     (options.trustProxy && (req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
@@ -173,12 +182,8 @@ export function createAccounts(store, options = {}) {
 
     // Signs out every other browser; this one stays signed in.
     async changePassword(req, user, { current, next } = {}) {
-      if (sensitive.blocked(user.id)) return fail(429, 'Too many attempts. Try again in a few minutes.');
-      const full = store.userById(user.id);
-      if (!(await passwordMatches(full, current ?? ''))) {
-        sensitive.hit(user.id);
-        return fail(401, 'Your current password is incorrect.');
-      }
+      const refused = await checkPassword(user, current, 'Your current password is incorrect.');
+      if (refused) return refused;
       if (typeof next !== 'string' || next.length < MIN_PASSWORD) return fail(400, `Use at least ${MIN_PASSWORD} characters for your password.`);
       if (next.length > 200) return fail(400, 'That password is too long.');
       const { salt, hash } = await hashPassword(next);
@@ -187,23 +192,13 @@ export function createAccounts(store, options = {}) {
       return { status: 200, body: { ok: true } };
     },
 
-    // The account password, asked again before something sensitive. Returns a failed reply, or null.
-    async checkPassword(user, password) {
-      if (sensitive.blocked(user.id)) return fail(429, 'Too many attempts. Try again in a few minutes.');
-      sensitive.hit(user.id); // counted first, so many guesses at once can't slip past the limit
-      if (!(await passwordMatches(store.userById(user.id), password ?? ''))) return fail(401, 'Your password is incorrect.');
-      sensitive.reset(user.id);
-      return null;
-    },
+    // Returns a failed reply, or null when the password is right.
+    checkPassword,
 
     // Returns the uploaded file names that no other account uses (safe to delete from disk).
     async deleteAccount(req, user, { password } = {}) {
-      if (sensitive.blocked(user.id)) return fail(429, 'Too many attempts. Try again in a few minutes.');
-      const full = store.userById(user.id);
-      if (!(await passwordMatches(full, password ?? ''))) {
-        sensitive.hit(user.id);
-        return fail(401, 'Your password is incorrect.');
-      }
+      const refused = await checkPassword(user, password, 'Your password is incorrect.');
+      if (refused) return refused;
       const orphans = store.deleteUser(user.id);
       return { status: 200, body: { ok: true }, headers: { 'set-cookie': clearCookie }, orphans };
     },

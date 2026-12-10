@@ -5,6 +5,7 @@ import * as api from '../api';
 import { addAiIdeas, insertSearchImage, type ImageResult } from '../moreActions';
 import { formatSize } from '../elements/ElementBody';
 import { timeAgo } from './Panels';
+import { SecretInput } from './SecretInput';
 import { hour12, numLocale } from '../locale';
 import { t } from '../i18n';
 import { notifySettings, randomTopic, saveNotifySettings, validTopic } from '../reminders';
@@ -416,7 +417,7 @@ export function AccountModal() {
         >
           <h3>{t('Change password')}</h3>
           <input type="email" value={user?.email ?? ''} autoComplete="username" readOnly hidden />
-          <input type="password" placeholder={t('Current password')} autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <SecretInput label={t('Current password')} value={current} onChange={setCurrent} />
           <input type="password" placeholder={t('New password')} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
           <input type="password" placeholder={t('Confirm new password')} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           {errorFor('password')}
@@ -445,7 +446,7 @@ export function AccountModal() {
         >
           <h3>{t('Delete account')}</h3>
           <p className="side-sub">{t('This permanently deletes your account, every board and card in it, and your uploaded files. It cannot be undone.')}</p>
-          <input type="password" placeholder={t('Enter your password to confirm')} autoComplete="current-password" value={deletePassword} onChange={(e) => setDeletePassword(e.target.value)} />
+          <SecretInput label={t('Enter your password to confirm')} value={deletePassword} onChange={setDeletePassword} />
           {errorFor('delete')}
           <button className="danger-btn" type="submit" disabled={busy === 'delete' || !deletePassword}>
             {t('Delete my account')}

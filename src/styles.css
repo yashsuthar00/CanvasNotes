@@ -3075,7 +3075,8 @@ body {
   background: var(--panel);
 }
 .ai-prompt,
-.export-section input[type='password'] {
+.export-section input[type='password'],
+.export-section .secret-input {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -3221,6 +3222,9 @@ body {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+.secret-input {
+  -webkit-text-security: disc;
+}
 .lock-now-btn {
   color: var(--accent);
 }
@@ -3318,7 +3322,8 @@ body {
 }
 .account-section .row-input input,
 .account-section .notify-row input,
-.account-section input[type='password'] {
+.account-section input[type='password'],
+.account-section .secret-input {
   flex: 1;
   min-width: 0;
   width: 100%;
